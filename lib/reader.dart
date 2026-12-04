@@ -9,6 +9,14 @@ import 'page_count_summary.dart';
 import 'page_index_controller.dart';
 import 'reading_settings_sheet.dart';
 
+class ReaderRoute extends MaterialPageRoute<void> {
+  ReaderRoute({required super.builder}) : super(allowSnapshotting: false);
+
+  // Reveal the live list without replaying the outgoing reader frame.
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+}
+
 class ReaderScreen extends StatefulWidget {
   final LibraryModel model;
   final Book book;
@@ -38,7 +46,6 @@ class _ReaderScreenState extends State<ReaderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     widget.model.platform.setReading(settings.volumeTurns);
     ReaderPlatform.channel.setMethodCallHandler((call) async {
       if (call.method == 'volume' && !menuOpen)
@@ -49,9 +56,7 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    } else {
+    if (state != AppLifecycleState.resumed) {
       pageIndex?.flush();
       widget.model.save();
     }
@@ -67,7 +72,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     WidgetsBinding.instance.removeObserver(this);
     ReaderPlatform.channel.setMethodCallHandler(null);
     widget.model.platform.setReading(false);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 

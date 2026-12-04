@@ -297,8 +297,12 @@ void main() {
       expect(model.settings.fontSize, 30);
       expect(model.settings.font, 'MaruBuri');
       expect(find.byType(CircularProgressIndicator), findsNothing);
+      final route = ModalRoute.of(tester.element(find.byTooltip('읽기 설정')));
+      expect(route?.allowSnapshotting, isFalse);
+      expect(route?.reverseTransitionDuration, Duration.zero);
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await tester.pump();
+      expect(find.byTooltip('읽기 설정'), findsNothing);
       final libraryText = tester.element(find.text('긴 소설.txt'));
       expect(
         Theme.of(libraryText).textTheme.bodyMedium?.fontFamily,
