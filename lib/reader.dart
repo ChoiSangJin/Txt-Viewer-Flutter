@@ -91,6 +91,7 @@ class _ReaderScreenState extends State<ReaderScreen>
               rootBundle.load(switch (font) {
                 'KoPubBatang' => 'assets/fonts/kopub.ttf',
                 'Pretendard' => 'assets/fonts/pretendard.ttf',
+                'NanumMyeongjo' => 'assets/fonts/NanumMyeongjo-Regular.ttf',
                 _ => 'assets/fonts/ridi.otf',
               }),
             );
@@ -262,6 +263,10 @@ class _ReaderScreenState extends State<ReaderScreen>
                           DropdownMenuItem(
                             value: 'KoPubBatang',
                             child: Text('KoPub 바탕'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'NanumMyeongjo',
+                            child: Text('나눔명조'),
                           ),
                           DropdownMenuItem(
                             value: 'Pretendard',
