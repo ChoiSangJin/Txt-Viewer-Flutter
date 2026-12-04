@@ -89,6 +89,28 @@ class LibraryModel extends ChangeNotifier {
   final List<Book> books = [];
   final List<FavoriteFolder> folders = [];
   final Map<String, FolderLocation> folderLocations = {};
+  final _folderListings = <(String, String?), FolderListing>{};
+
+  FolderListing? cachedFolderListing(String tree, String? parent) {
+    final key = (tree, parent);
+    final listing = _folderListings.remove(key);
+    if (listing != null) _folderListings[key] = listing;
+    return listing;
+  }
+
+  void cacheFolderListing(String tree, String? parent, FolderListing listing) {
+    final key = (tree, parent);
+    _folderListings.remove(key);
+    _folderListings[key] = listing;
+    if (_folderListings.length > 20) {
+      _folderListings.remove(_folderListings.keys.first);
+    }
+  }
+
+  void invalidateFolderListings(String tree) {
+    _folderListings.removeWhere((key, _) => key.$1 == tree);
+  }
+
   Future<void> _writes = Future.value();
   String? persistenceError;
   LibraryModel(this.platform);
@@ -192,6 +214,7 @@ class LibraryModel extends ChangeNotifier {
     await platform.releaseFolder(folder.uri);
     folders.removeWhere((value) => value.uri == folder.uri);
     folderLocations.remove(folder.uri);
+    invalidateFolderListings(folder.uri);
     changed();
   }
 

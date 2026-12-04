@@ -14,12 +14,14 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 
 class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
     private var pendingPick: MethodChannel.Result? = null
     private var reading = false
     private val io = Executors.newSingleThreadExecutor()
+    private val folderIo = Executors.newSingleThreadExecutor()
     private val pickRequest = 4201
     private val folderRequest = 4202
     private var expectedFolder: String? = null
@@ -61,7 +63,7 @@ class MainActivity : FlutterActivity() {
                     val signal = CancellationSignal()
                     folderScan = signal
                     val args = call.arguments as Map<*, *>
-                    background(result) {
+                    background(result, folderIo) {
                         FolderStorage(this).list(
                             Uri.parse(args["treeUri"] as String),
                             (args["parentUri"] as String?)?.let { Uri.parse(it) },
@@ -146,13 +148,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun background(result: MethodChannel.Result, block: () -> Any?) {
-        io.execute {
+    private fun background(result: MethodChannel.Result, executor: ExecutorService = io, block: () -> Any?) {
+        executor.execute {
             try { val value = block(); runOnUiThread { result.success(value) } }
             catch (e: Exception) {
                 runOnUiThread { result.error("FILE_ERROR", e.message ?: "파일 처리 실패", null) }
             }
         }
+    }
+
+    override fun onDestroy() {
+        folderScan?.cancel()
+        folderIo.shutdown()
+        super.onDestroy()
     }
 
     @Deprecated("Activity result API required by FlutterActivity compatibility")

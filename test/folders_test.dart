@@ -83,6 +83,40 @@ Future<void> showFolder(WidgetTester tester, FolderPlatform platform) async {
 }
 
 void main() {
+  testWidgets('reopening a folder shows cached entries before revalidation', (
+    tester,
+  ) async {
+    final platform = FolderPlatform();
+    final model = LibraryModel(platform);
+    Widget screen() => MaterialApp(
+      home: FolderScreen(model: model, folder: favorite),
+    );
+
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+    expect(find.text(subfolder.name), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    final pending = Completer<FolderListing>();
+    platform.resolve = (_, _) => pending.future;
+    await tester.pumpWidget(screen());
+    expect(platform.calls, hasLength(2));
+    expect(find.text(subfolder.name), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    pending.complete(const FolderListing([novel]));
+    await tester.pumpAndSettle();
+    expect(find.text(subfolder.name), findsNothing);
+    expect(find.text(novel.name), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    platform.denied = true;
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+    expect(find.text(novel.name), findsNothing);
+    expect(find.text('다시 시도'), findsOneWidget);
+    expect(model.cachedFolderListing(favorite.uri, null), isNull);
+  });
+
   test(
     'v1 library migrates without losing books or reading position',
     () async {
