@@ -31,6 +31,31 @@ class FakePlatform extends ReaderPlatform {
 }
 
 void main() {
+  testWidgets('library settings apply and persist without opening a book', (
+    tester,
+  ) async {
+    final platform = FakePlatform();
+    final model = LibraryModel(platform);
+    await tester.pumpWidget(ReaderApp(model: model));
+    await tester.tap(find.byTooltip('목록에서 읽기 설정'));
+    await tester.pumpAndSettle();
+    expect(find.text('서재로 돌아가기'), findsNothing);
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('고운 돋움').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('설정 닫기'));
+    await tester.tap(find.byTooltip('설정 닫기'));
+    await tester.pumpAndSettle();
+    final list = tester.element(find.text('첫 번째 이야기를 추가해 보세요'));
+    expect(Theme.of(list).textTheme.bodyMedium?.fontFamily, 'GowunDodum');
+    final restored = LibraryModel(platform);
+    await restored.load();
+    expect(restored.settings.font, 'GowunDodum');
+  });
+
   test('settings and reading offset survive a new model', () async {
     final platform = FakePlatform();
     final original = LibraryModel(platform);
@@ -119,6 +144,7 @@ void main() {
         break;
     }
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('파일을 여는 중…', skipOffstage: false), findsNothing);
     await tester.tap(find.byTooltip('다음 페이지'));
     await tester.pump();
     expect(model.books.single.offset, greaterThan(0));
@@ -271,6 +297,13 @@ void main() {
       expect(model.settings.fontSize, 30);
       expect(model.settings.font, 'MaruBuri');
       expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final libraryText = tester.element(find.text('긴 소설.txt'));
+      expect(
+        Theme.of(libraryText).textTheme.bodyMedium?.fontFamily,
+        'MaruBuri',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },

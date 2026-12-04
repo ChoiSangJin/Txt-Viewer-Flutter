@@ -409,6 +409,13 @@ void main() {
     expect(find.byTooltip('읽기 설정'), findsOneWidget);
     expect(model.books, hasLength(1));
     expect(model.books.single.offset, 140);
+    expect(
+      find.byType(LinearProgressIndicator, skipOffstage: false),
+      findsNothing,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text(novel.name), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

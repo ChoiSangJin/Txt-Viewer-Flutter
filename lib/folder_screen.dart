@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'folder_models.dart';
 import 'model.dart';
 import 'reader.dart';
+import 'reading_settings_sheet.dart';
 import 'confirmation.dart';
 
 class FolderScreen extends StatefulWidget {
@@ -116,25 +117,26 @@ class _FolderScreenState extends State<FolderScreen> {
       opening = true;
       error = null;
     });
+    final Book book;
+    final String text;
     try {
       final imported = await widget.model.platform.importDocument(entry.uri);
-      final book = widget.model.acceptImport(imported);
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ReaderScreen(
-            model: widget.model,
-            book: book,
-            text: imported['text'] as String,
-          ),
-        ),
-      );
+      book = widget.model.acceptImport(imported);
+      text = imported['text'] as String;
     } catch (_) {
       if (mounted)
         setState(() => error = '파일을 열지 못했습니다. 파일이 이동되었거나 접근할 수 없는 상태일 수 있습니다.');
+      return;
     } finally {
       if (mounted) setState(() => opening = false);
     }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ReaderScreen(model: widget.model, book: book, text: text),
+      ),
+    );
   }
 
   Future<void> authorizeDeletion() async {
@@ -222,6 +224,13 @@ class _FolderScreenState extends State<FolderScreen> {
                   },
           ),
           actions: [
+            IconButton(
+              tooltip: '목록에서 읽기 설정',
+              icon: const Icon(Icons.tune),
+              onPressed: opening
+                  ? null
+                  : () => showReadingSettings(context, widget.model),
+            ),
             IconButton(
               tooltip: '폴더 새로고침',
               onPressed: opening ? null : refresh,

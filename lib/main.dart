@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'model.dart';
 import 'platform.dart';
 import 'reader.dart';
+import 'reading_settings_sheet.dart';
 import 'folder_models.dart';
 import 'folder_screen.dart';
 import 'confirmation.dart';
@@ -38,37 +39,41 @@ class ReaderApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
-    builder: (context, _) => MaterialApp(
-      title: '고요 · TXT 리더',
-      debugShowCheckedModeBanner: false,
-      themeMode: switch (model.settings.theme) {
-        ReaderTheme.system => ThemeMode.system,
-        ReaderTheme.light || ReaderTheme.sepia => ThemeMode.light,
-        _ => ThemeMode.dark,
-      },
-      theme: model.settings.theme == ReaderTheme.sepia
-          // Pale sepia with dark brown ink.
-          ? paperTheme(const Color(0xFFF1E7D0), const Color(0xFF3E2F23))
-          // Warm ivory with charcoal ink.
-          : paperTheme(const Color(0xFFF8F4EA), const Color(0xFF333333)),
-      darkTheme: switch (model.settings.theme) {
-        // Forest green keeps night reading free of halation.
-        ReaderTheme.green => paperTheme(
-          const Color(0xFF1B2A22),
-          const Color(0xFFCFDCCB),
-        ),
-        ReaderTheme.black => paperTheme(Colors.black, const Color(0xFFD0D0D0)),
-        // Charcoal with soft ivory ink.
-        _ => paperTheme(const Color(0xFF1E1E1E), const Color(0xFFD8D3C8)),
-      },
-      home: LibraryScreen(model: model, startupError: startupError),
-    ),
+    builder: (context, _) {
+      ThemeData theme(Color page, Color ink) =>
+          paperTheme(page, ink, model.settings.font);
+      return MaterialApp(
+        title: '고요 · TXT 리더',
+        debugShowCheckedModeBanner: false,
+        themeMode: switch (model.settings.theme) {
+          ReaderTheme.system => ThemeMode.system,
+          ReaderTheme.light || ReaderTheme.sepia => ThemeMode.light,
+          _ => ThemeMode.dark,
+        },
+        theme: model.settings.theme == ReaderTheme.sepia
+            // Pale sepia with dark brown ink.
+            ? theme(const Color(0xFFF1E7D0), const Color(0xFF3E2F23))
+            // Warm ivory with charcoal ink.
+            : theme(const Color(0xFFF8F4EA), const Color(0xFF333333)),
+        darkTheme: switch (model.settings.theme) {
+          // Forest green keeps night reading free of halation.
+          ReaderTheme.green => theme(
+            const Color(0xFF1B2A22),
+            const Color(0xFFCFDCCB),
+          ),
+          ReaderTheme.black => theme(Colors.black, const Color(0xFFD0D0D0)),
+          // Charcoal with soft ivory ink.
+          _ => theme(const Color(0xFF1E1E1E), const Color(0xFFD8D3C8)),
+        },
+        home: LibraryScreen(model: model, startupError: startupError),
+      );
+    },
   );
 }
 
 /// A quiet two-colour theme: every surface and accent is a blend of the page
 /// colour and the ink colour, so nothing competes with the text.
-ThemeData paperTheme(Color page, Color ink) {
+ThemeData paperTheme(Color page, Color ink, String font) {
   Color tone(double amount) => Color.lerp(page, ink, amount)!;
   final brightness = ThemeData.estimateBrightnessForColor(page);
   return ThemeData(
@@ -92,6 +97,7 @@ ThemeData paperTheme(Color page, Color ink) {
           outlineVariant: tone(.18),
         ),
     scaffoldBackgroundColor: page,
+    fontFamily: font,
     useMaterial3: true,
   );
 }
@@ -116,34 +122,40 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> open({Book? book}) async {
+    if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
+    final String text;
+    final Book opened;
     try {
-      String text;
       if (book == null) {
         final imported = await widget.model.platform.pickBook();
         if (imported == null) return;
-        book = widget.model.acceptImport(imported);
+        opened = widget.model.acceptImport(imported);
         text = imported['text'] as String;
       } else {
         text = await widget.model.platform.readBook(book.id);
         widget.model.markOpened(book);
+        opened = book;
       }
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              ReaderScreen(model: widget.model, book: book!, text: text),
-        ),
-      );
     } catch (_) {
       if (mounted)
         setState(() => error = '파일을 열지 못했습니다. 파일 상태와 접근 권한을 확인해 주세요.');
+      return;
     } finally {
       if (mounted) setState(() => busy = false);
     }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ReaderScreen(model: widget.model, book: opened, text: text),
+      ),
+    );
+    // Refresh the recent row with the reader's last recorded page.
+    if (mounted) setState(() {});
   }
 
   Future<void> addFolder() async {
@@ -234,12 +246,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
         title: const Text('고요'),
         actions: [
           IconButton(
+            tooltip: '목록에서 읽기 설정',
+            icon: const Icon(Icons.tune),
+            onPressed: busy
+                ? null
+                : () => showReadingSettings(context, widget.model),
+          ),
+          IconButton(
             tooltip: '앱과 글꼴 정보',
             icon: const Icon(Icons.info_outline),
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.4.4',
+              applicationVersion: '1.4.8',
             ),
           ),
         ],
