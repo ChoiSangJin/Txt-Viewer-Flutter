@@ -41,6 +41,35 @@ class FolderEntry {
     supportsDelete:
         json['supportsDelete'] as bool? ?? json['canDelete'] as bool? ?? false,
   );
+
+  Map<String, dynamic> toLocationJson() => {
+    'uri': uri,
+    'name': name,
+    'path': path,
+    'isDirectory': true,
+  };
+}
+
+class FolderLocation {
+  final List<FolderEntry> trail;
+  final double scroll;
+  FolderLocation(List<FolderEntry> trail, this.scroll)
+    : trail = List.unmodifiable(trail);
+
+  factory FolderLocation.fromJson(Map<String, dynamic> json) => FolderLocation(
+    (json['trail'] as List)
+        .map(
+          (entry) =>
+              FolderEntry.fromJson(Map<String, dynamic>.from(entry as Map)),
+        )
+        .toList(),
+    (json['scroll'] as num).toDouble(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'trail': trail.map((entry) => entry.toLocationJson()).toList(),
+    'scroll': scroll,
+  };
 }
 
 class FolderListing {

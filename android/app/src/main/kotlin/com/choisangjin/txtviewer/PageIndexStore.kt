@@ -66,7 +66,7 @@ class PageIndexStore(private val books: File, private val cache: File) {
         val files = cache.listFiles()?.filter { it.name.endsWith(".bin") }?.sortedWith(compareBy<File> { it.name == "$expectedToken.bin" }.thenBy { it.lastModified() }).orEmpty()
         var count = files.size
         for (file in files) {
-            if (count <= 12 && bytes <= 16L * 1024 * 1024) break
+            if (count <= 48 && bytes <= 48L * 1024 * 1024) break
             val size = file.length()
             if (file.delete()) { count--; bytes -= size }
         }
