@@ -30,7 +30,6 @@ class _ReaderScreenState extends State<ReaderScreen>
   int generation = 0;
   bool paginating = true, menuOpen = false, pageJumpOpen = false;
   String? layoutKey;
-  Timer? saveTimer;
   double dragDistance = 0;
   static final Map<String, Future<void>> loadedFonts = {};
   static final Set<String> readyFonts = {};
@@ -40,7 +39,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    widget.model.platform.setReading(true);
+    widget.model.platform.setReading(settings.volumeTurns);
     ReaderPlatform.channel.setMethodCallHandler((call) async {
       if (call.method == 'volume' && !menuOpen)
         turn(call.arguments == 'next' ? 1 : -1);
@@ -64,7 +63,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     pageIndex?.close();
     pageIndex = null;
     session?.dispose();
-    saveTimer?.cancel();
     widget.model.save();
     WidgetsBinding.instance.removeObserver(this);
     ReaderPlatform.channel.setMethodCallHandler(null);
@@ -125,10 +123,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (mounted && token == generation && identical(session, next))
         preparePageIndex(next, token);
     });
-    if (widget.book.offset != next.range.start) {
-      widget.book.offset = next.range.start;
-      widget.model.save();
-    }
   }
 
   Future<void> preparePageIndex(PageSession active, int token) async {
@@ -153,12 +147,16 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   void turn(int direction) {
-    if (paginating || session == null || !session!.move(direction)) return;
+    if (menuOpen ||
+        paginating ||
+        session == null ||
+        !session!.move(direction)) {
+      return;
+    }
     setState(() {});
     widget.book.offset = session!.range.start;
     recordPage();
-    saveTimer?.cancel();
-    saveTimer = Timer(const Duration(milliseconds: 250), widget.model.save);
+    unawaited(widget.model.save());
   }
 
   Future<void> showPageJump() async {
@@ -187,8 +185,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {});
     widget.book.offset = active.range.start;
     recordPage();
-    saveTimer?.cancel();
-    widget.model.save();
+    unawaited(widget.model.save());
     if (selection.actualPage != null &&
         selection.actualPage != selection.requestedPage) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -238,9 +235,23 @@ class _ReaderScreenState extends State<ReaderScreen>
                           ),
                         ],
                       ),
-                      const Text('좌우 탭 · 스와이프 · 볼륨 버튼으로 페이지 이동'),
+                      SwitchListTile(
+                        title: const Text('좌우 탭으로 페이지 이동'),
+                        value: settings.tapTurns,
+                        onChanged: (value) =>
+                            change(() => settings.tapTurns = value),
+                      ),
+                      SwitchListTile(
+                        title: const Text('볼륨 버튼으로 페이지 이동'),
+                        value: settings.volumeTurns,
+                        onChanged: (value) {
+                          change(() => settings.volumeTurns = value);
+                          widget.model.platform.setReading(value);
+                        },
+                      ),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
+                        key: ValueKey(settings.font),
                         initialValue: settings.font,
                         decoration: const InputDecoration(labelText: '글꼴'),
                         items: const [
@@ -304,6 +315,40 @@ class _ReaderScreenState extends State<ReaderScreen>
                         ],
                       ),
                       const SizedBox(height: 16),
+                      Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: () => change(() {
+                              widget.model.settings = ReadingSettings();
+                              widget.model.platform.setReading(
+                                settings.volumeTurns,
+                              );
+                            }),
+                            child: const Text('기본값 복원'),
+                          ),
+                          TextButton(
+                            onPressed: () => change(() {
+                              widget.model.savedSettings =
+                                  ReadingSettings.fromJson(settings.toJson());
+                            }),
+                            child: const Text('현재 설정 저장'),
+                          ),
+                          TextButton(
+                            onPressed: widget.model.savedSettings == null
+                                ? null
+                                : () => change(() {
+                                    widget.model.settings =
+                                        ReadingSettings.fromJson(
+                                          widget.model.savedSettings!.toJson(),
+                                        );
+                                    widget.model.platform.setReading(
+                                      settings.volumeTurns,
+                                    );
+                                  }),
+                            child: const Text('저장한 설정 적용'),
+                          ),
+                        ],
+                      ),
                       TextButton.icon(
                         onPressed: () {
                           Navigator.pop(context);
@@ -354,11 +399,14 @@ class _ReaderScreenState extends State<ReaderScreen>
           }
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapUp: (event) {
-              // The whole page turns pages; settings open from their button.
-              final fraction = event.localPosition.dx / constraints.maxWidth;
-              turn(fraction < 0.5 ? -1 : 1);
-            },
+            onTapUp: !settings.tapTurns
+                ? null
+                : (event) {
+                    // The whole page turns pages; settings open from their button.
+                    final fraction =
+                        event.localPosition.dx / constraints.maxWidth;
+                    turn(fraction < 0.5 ? -1 : 1);
+                  },
             onHorizontalDragStart: (_) => dragDistance = 0,
             onHorizontalDragUpdate: (event) => dragDistance += event.delta.dx,
             onHorizontalDragEnd: (event) {

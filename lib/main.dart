@@ -171,13 +171,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> hideBook(Book book) async {
     final confirmed = await confirmAction(
       context,
-      title: '최근 이력에서 지울까요?',
+      title: '최근 이력에서 숨길까요?',
       message:
           '${book.name}\n\n원본 파일과 앱에 보관한 사본, 읽던 위치는 유지됩니다. 다시 열면 최근 이력에 표시됩니다.',
-      confirmLabel: '이력에서 지우기',
+      confirmLabel: '이력에서 숨기기',
     );
     if (!mounted || !confirmed) return;
     setState(() => widget.model.hideBook(book));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('최근 이력에서 숨겼습니다.'),
+        action: SnackBarAction(
+          label: '실행 취소',
+          onPressed: () {
+            if (!mounted || !book.hidden) return;
+            setState(() {
+              book.hidden = false;
+              widget.model.changed();
+            });
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> removeFolder(FavoriteFolder folder) async {
@@ -291,7 +306,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (busy) const LinearProgressIndicator(),
+              if (busy) ...[
+                const LinearProgressIndicator(),
+                Text(tab == 0 ? '파일을 여는 중…' : '폴더를 여는 중…'),
+              ],
               if (widget.startupError ?? error ?? widget.model.persistenceError
                   case final message?)
                 Padding(

@@ -57,12 +57,12 @@ class PageIndexStoreTest {
     }
     @Test fun cacheEvictionIsBoundedAndLeavesOtherFilesUntouched() {
         val (store, books, cache) = setup(); File(cache, "other.txt").writeText("keep")
-        for (i in 0..15) {
+        for (i in 0..55) {
             val layout = "layout$i"; val key = store.load(id, layout)["token"] as String
             assertTrue(store.save(id, layout, key, intArrayOf(8)))
         }
-        assertTrue(cache.listFiles()!!.count { it.name.endsWith(".bin") } <= 12)
-        assertNotNull(store.load(id, "layout15")["ends"])
+        assertTrue(cache.listFiles()!!.count { it.name.endsWith(".bin") } <= 48)
+        for (i in 36..55) assertNotNull(store.load(id, "layout$i")["ends"])
         assertEquals("keep", File(cache, "other.txt").readText())
         assertEquals("읽을 책입니다.", File(books, "$id.txt").readText())
     }

@@ -16,6 +16,7 @@ class FolderScreen extends StatefulWidget {
 class _FolderScreenState extends State<FolderScreen> {
   final search = TextEditingController();
   final List<FolderEntry> trail = [];
+  late ScrollController scroll;
   FolderListing listing = const FolderListing([]);
   Timer? debounce;
   int generation = 0;
@@ -26,6 +27,9 @@ class _FolderScreenState extends State<FolderScreen> {
   void initState() {
     super.initState();
     newestFirst = widget.folder.newestFirst;
+    final location = widget.model.folderLocations[widget.folder.uri];
+    if (location != null) trail.addAll(location.trail);
+    scroll = ScrollController(initialScrollOffset: location?.scroll ?? 0);
     refresh();
   }
 
@@ -34,6 +38,7 @@ class _FolderScreenState extends State<FolderScreen> {
     generation++;
     debounce?.cancel();
     search.dispose();
+    scroll.dispose();
     widget.model.platform.cancelFolderScan();
     super.dispose();
   }
@@ -79,6 +84,7 @@ class _FolderScreenState extends State<FolderScreen> {
     debounce?.cancel();
     search.clear();
     trail.add(entry);
+    resetLocation();
     refresh();
   }
 
@@ -86,7 +92,22 @@ class _FolderScreenState extends State<FolderScreen> {
     debounce?.cancel();
     search.clear();
     trail.removeLast();
+    resetLocation();
     refresh();
+  }
+
+  void rememberLocation(double offset) {
+    if (search.text.trim().isNotEmpty) return;
+    widget.model.folderLocations[widget.folder.uri] = FolderLocation(
+      trail,
+      offset,
+    );
+    unawaited(widget.model.save());
+  }
+
+  void resetLocation() {
+    if (scroll.hasClients) scroll.jumpTo(0);
+    rememberLocation(0);
   }
 
   Future<void> open(FolderEntry entry) async {
@@ -323,40 +344,47 @@ class _FolderScreenState extends State<FolderScreen> {
                               : '검색 결과가 없습니다.',
                         ),
                       )
-                    : ListView.builder(
-                        itemCount: entries.length,
-                        itemBuilder: (context, index) {
-                          final entry = entries[index];
-                          return ListTile(
-                            leading: Icon(
-                              entry.isDirectory
-                                  ? Icons.folder_outlined
-                                  : Icons.description_outlined,
-                            ),
-                            title: Text(entry.name),
-                            subtitle: search.text.trim().isEmpty
-                                ? null
-                                : Text(entry.path),
-                            trailing: entry.isDirectory
-                                ? const Icon(Icons.chevron_right)
-                                : IconButton(
-                                    tooltip: entry.canDelete
-                                        ? '원본 파일 삭제'
-                                        : entry.supportsDelete
-                                        ? '삭제하려면 폴더 쓰기 권한을 허용해 주세요'
-                                        : '이 저장소는 파일 삭제를 지원하지 않습니다',
-                                    onPressed: opening || !entry.canDelete
-                                        ? null
-                                        : () => deleteFile(entry),
-                                    icon: const Icon(Icons.delete_outline),
-                                  ),
-                            onTap: opening
-                                ? null
-                                : () => entry.isDirectory
-                                      ? enter(entry)
-                                      : open(entry),
-                          );
+                    : NotificationListener<ScrollEndNotification>(
+                        onNotification: (event) {
+                          rememberLocation(event.metrics.pixels);
+                          return false;
                         },
+                        child: ListView.builder(
+                          controller: scroll,
+                          itemCount: entries.length,
+                          itemBuilder: (context, index) {
+                            final entry = entries[index];
+                            return ListTile(
+                              leading: Icon(
+                                entry.isDirectory
+                                    ? Icons.folder_outlined
+                                    : Icons.description_outlined,
+                              ),
+                              title: Text(entry.name),
+                              subtitle: search.text.trim().isEmpty
+                                  ? null
+                                  : Text(entry.path),
+                              trailing: entry.isDirectory
+                                  ? const Icon(Icons.chevron_right)
+                                  : IconButton(
+                                      tooltip: entry.canDelete
+                                          ? '원본 파일 삭제'
+                                          : entry.supportsDelete
+                                          ? '삭제하려면 폴더 쓰기 권한을 허용해 주세요'
+                                          : '이 저장소는 파일 삭제를 지원하지 않습니다',
+                                      onPressed: opening || !entry.canDelete
+                                          ? null
+                                          : () => deleteFile(entry),
+                                      icon: const Icon(Icons.delete_outline),
+                                    ),
+                              onTap: opening
+                                  ? null
+                                  : () => entry.isDirectory
+                                        ? enter(entry)
+                                        : open(entry),
+                            );
+                          },
+                        ),
                       ),
               ),
             ],

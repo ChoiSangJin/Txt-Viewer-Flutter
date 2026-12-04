@@ -9,15 +9,20 @@ class ReadingSettings {
   String font = 'RIDIBatang';
   double fontSize = 20, lineHeight = 1.7, paragraphSpace = 12;
   ReaderTheme theme = ReaderTheme.system;
+  bool tapTurns = true, volumeTurns = true;
   Map<String, dynamic> toJson() => {
     'font': font,
     'size': fontSize,
     'height': lineHeight,
     'paragraph': paragraphSpace,
     'theme': theme.name,
+    'tapTurns': tapTurns,
+    'volumeTurns': volumeTurns,
   };
   ReadingSettings();
   ReadingSettings.fromJson(Map<String, dynamic> json) {
+    tapTurns = json['tapTurns'] != false;
+    volumeTurns = json['volumeTurns'] != false;
     if (['RIDIBatang', 'KoPubBatang', 'Pretendard'].contains(json['font'])) {
       font = json['font'] as String;
     }
@@ -80,8 +85,10 @@ class Book {
 class LibraryModel extends ChangeNotifier {
   final ReaderPlatform platform;
   ReadingSettings settings = ReadingSettings();
+  ReadingSettings? savedSettings;
   final List<Book> books = [];
   final List<FavoriteFolder> folders = [];
+  final Map<String, FolderLocation> folderLocations = {};
   Future<void> _writes = Future.value();
   String? persistenceError;
   LibraryModel(this.platform);
@@ -92,6 +99,16 @@ class LibraryModel extends ChangeNotifier {
     settings = ReadingSettings.fromJson(
       json['settings'] as Map<String, dynamic>,
     );
+    if (json['savedSettings'] case final Map<String, dynamic> saved) {
+      savedSettings = ReadingSettings.fromJson(saved);
+    }
+    if (json['folderLocations'] case final Map<String, dynamic> locations) {
+      for (final entry in locations.entries) {
+        folderLocations[entry.key] = FolderLocation.fromJson(
+          entry.value as Map<String, dynamic>,
+        );
+      }
+    }
     folders.addAll(
       ((json['folders'] as List?) ?? []).map(
         (value) =>
@@ -108,6 +125,10 @@ class LibraryModel extends ChangeNotifier {
   Future<void> save() {
     final raw = jsonEncode({
       'settings': settings.toJson(),
+      'savedSettings': savedSettings?.toJson(),
+      'folderLocations': folderLocations.map(
+        (uri, location) => MapEntry(uri, location.toJson()),
+      ),
       'folders': folders.map((folder) => folder.toJson()).toList(),
       'books': books.map((b) => b.toJson()).toList(),
     });
@@ -170,6 +191,7 @@ class LibraryModel extends ChangeNotifier {
   Future<void> removeFolder(FavoriteFolder folder) async {
     await platform.releaseFolder(folder.uri);
     folders.removeWhere((value) => value.uri == folder.uri);
+    folderLocations.remove(folder.uri);
     changed();
   }
 

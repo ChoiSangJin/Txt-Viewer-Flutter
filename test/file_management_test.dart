@@ -141,7 +141,7 @@ void main() {
     expect(model.books.single.hidden, isFalse);
     await tester.tap(find.byTooltip('이력에서 지우기'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '이력에서 지우기'));
+    await tester.tap(find.widgetWithText(TextButton, '이력에서 숨기기'));
     await tester.pumpAndSettle();
     expect(find.text('소설.txt'), findsNothing);
     expect(find.text('최근 이력이 없습니다.'), findsOneWidget);
