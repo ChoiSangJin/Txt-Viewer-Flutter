@@ -132,7 +132,7 @@ class _FolderScreenState extends State<FolderScreen> {
     }
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      ReaderRoute(
         builder: (_) =>
             ReaderScreen(model: widget.model, book: book, text: text),
       ),

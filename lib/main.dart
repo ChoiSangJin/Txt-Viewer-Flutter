@@ -149,7 +149,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+      ReaderRoute(
         builder: (_) =>
             ReaderScreen(model: widget.model, book: opened, text: text),
       ),
@@ -258,7 +258,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.4.8',
+              applicationVersion: '1.4.9',
             ),
           ),
         ],
