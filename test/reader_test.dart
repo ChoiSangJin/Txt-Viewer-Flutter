@@ -37,7 +37,7 @@ void main() {
     final platform = FakePlatform();
     final model = LibraryModel(platform);
     await tester.pumpWidget(ReaderApp(model: model));
-    await tester.tap(find.byTooltip('읽기 설정'));
+    await tester.tap(find.byTooltip('목록에서 읽기 설정'));
     await tester.pumpAndSettle();
     expect(find.text('서재로 돌아가기'), findsNothing);
     final dropdown = find.byType(DropdownButtonFormField<String>);

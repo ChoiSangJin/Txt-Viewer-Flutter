@@ -246,7 +246,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         title: const Text('고요'),
         actions: [
           IconButton(
-            tooltip: '읽기 설정',
+            tooltip: '목록에서 읽기 설정',
             icon: const Icon(Icons.tune),
             onPressed: busy
                 ? null
