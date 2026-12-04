@@ -36,13 +36,13 @@ void main() {
     final original = LibraryModel(platform);
     original.books.add(Book('book', '이야기.txt', offset: 123));
     original.settings.theme = ReaderTheme.black;
-    original.settings.font = 'Pretendard';
+    original.settings.font = 'NanumMyeongjo';
     original.settings.paragraphSpace = 24;
     await original.save();
     final restored = LibraryModel(platform);
     await restored.load();
     expect(restored.books.single.offset, 123);
-    expect(restored.settings.font, 'Pretendard');
+    expect(restored.settings.font, 'NanumMyeongjo');
     expect(restored.settings.theme, ReaderTheme.black);
     expect(restored.settings.paragraphSpace, 24);
     expect(jsonDecode(platform.state!)['books'], hasLength(1));
@@ -253,11 +253,23 @@ void main() {
       await tester.tap(find.byTooltip('읽기 설정'));
       await tester.pumpAndSettle();
       tester.widget<Slider>(find.byType(Slider).first).onChanged!(30);
-      await tester.pumpAndSettle();
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byType(DropdownButtonFormField<String>),
+          )
+          .onChanged!('NanumMyeongjo');
+      for (var i = 0; i < 80; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+        if (find.byType(CircularProgressIndicator).evaluate().isEmpty) break;
+      }
       await tester.tap(find.byTooltip('설정 닫기'));
       await tester.pumpAndSettle();
       expect(book.offset, 500000);
       expect(model.settings.fontSize, 30);
+      expect(model.settings.font, 'NanumMyeongjo');
       expect(find.byType(CircularProgressIndicator), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

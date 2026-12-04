@@ -223,7 +223,7 @@ GitHub Release 배포이며 Google Play 업로드는 포함하지 않습니다.
 
 ## 글꼴
 
-`assets/fonts/SOURCES.md`에 출처와 파일 해시를 기록했습니다. KoPub 바탕과 Pretendard는
+`assets/fonts/SOURCES.md`에 출처와 파일 해시를 기록했습니다. KoPub 바탕, Pretendard, 나눔명조는
 원본 TTF, 리디바탕은 배포본의 원본 OTF를 사용합니다. 두 형식 모두 Flutter 로컬 폰트로
 동작하며 네트워크 다운로드는 없습니다. 폰트 라이선스는 번들 및 앱 정보 화면에 포함됩니다.
 

@@ -15,6 +15,7 @@ Future<void> main() async {
       '리디바탕': 'assets/fonts/RIDI-LICENSE.md',
       'KoPub 바탕': 'assets/fonts/KoPub-LICENSE.txt',
       'Pretendard': 'assets/fonts/Pretendard-LICENSE.txt',
+      '나눔명조': 'assets/fonts/NanumMyeongjo-OFL.txt',
     }.entries) {
       yield LicenseEntryWithLineBreaks([
         entry.key,
