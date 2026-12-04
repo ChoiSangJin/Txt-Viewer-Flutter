@@ -22,6 +22,7 @@ class _FolderScreenState extends State<FolderScreen> {
   Timer? debounce;
   int generation = 0;
   bool loading = true, opening = false;
+  bool hasListing = false;
   late bool newestFirst;
   String? error;
   @override
@@ -47,24 +48,40 @@ class _FolderScreenState extends State<FolderScreen> {
   Future<void> refresh() async {
     debounce?.cancel();
     final token = ++generation;
+    final tree = widget.folder.uri;
+    final parent = trail.isEmpty ? null : trail.last.uri;
+    final query = search.text.trim();
+    final cached = query.isEmpty
+        ? widget.model.cachedFolderListing(tree, parent)
+        : null;
     setState(() {
       loading = true;
+      hasListing = cached != null;
+      listing = cached ?? const FolderListing([]);
       error = null;
     });
     try {
       final result = await widget.model.platform.listFolder(
-        widget.folder.uri,
-        parentUri: trail.isEmpty ? null : trail.last.uri,
-        query: search.text.trim(),
+        tree,
+        parentUri: parent,
+        query: query,
       );
-      if (mounted && token == generation) setState(() => listing = result);
+      if (!mounted || token != generation) return;
+      if (query.isEmpty) widget.model.cacheFolderListing(tree, parent, result);
+      setState(() {
+        listing = result;
+        hasListing = true;
+      });
     } catch (_) {
-      if (mounted && token == generation)
-        setState(
-          () => error =
+      if (mounted && token == generation) {
+        widget.model.invalidateFolderListings(tree);
+        setState(() {
+          hasListing = false;
+          error =
               '폴더를 읽지 못했습니다. 저장 장치 연결과 접근 권한을 확인해 주세요. '
-              '권한이 해제됐다면 즐겨찾기에서 삭제 후 폴더를 다시 추가해 주세요.',
-        );
+              '권한이 해제됐다면 즐겨찾기에서 삭제 후 폴더를 다시 추가해 주세요.';
+        });
+      }
     } finally {
       if (mounted && token == generation) setState(() => loading = false);
     }
@@ -74,8 +91,13 @@ class _FolderScreenState extends State<FolderScreen> {
     debounce?.cancel();
     generation++;
     widget.model.platform.cancelFolderScan();
+    if (value.trim().isEmpty) {
+      refresh();
+      return;
+    }
     setState(() {
       loading = true;
+      hasListing = false;
       error = null;
     });
     debounce = Timer(const Duration(milliseconds: 300), refresh);
@@ -181,6 +203,7 @@ class _FolderScreenState extends State<FolderScreen> {
       // Refresh even after a provider error: its response may have been lost.
     }
     if (!mounted) return;
+    widget.model.invalidateFolderListings(widget.folder.uri);
     await refresh();
     if (!mounted) return;
     setState(() => opening = false);
@@ -291,7 +314,8 @@ class _FolderScreenState extends State<FolderScreen> {
                   ],
                 ),
               ),
-              if (loading || opening) const LinearProgressIndicator(),
+              if ((loading && !hasListing) || opening)
+                const LinearProgressIndicator(),
               if (error case final message?)
                 Padding(
                   padding: const EdgeInsets.all(20),
@@ -302,7 +326,7 @@ class _FolderScreenState extends State<FolderScreen> {
                     ),
                   ),
                 ),
-              if (!loading &&
+              if (hasListing &&
                   error == null &&
                   entries.any(
                     (entry) =>
@@ -322,7 +346,7 @@ class _FolderScreenState extends State<FolderScreen> {
                     ],
                   ),
                 ),
-              if (!loading && error == null)
+              if (hasListing && error == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Align(
@@ -330,13 +354,13 @@ class _FolderScreenState extends State<FolderScreen> {
                     child: Text('${entries.length}개 항목'),
                   ),
                 ),
-              if (!loading && listing.truncated)
+              if (hasListing && error == null && listing.truncated)
                 const Padding(
                   padding: EdgeInsets.all(12),
                   child: Text('파일이 많아 일부 결과만 표시합니다. 하위 폴더를 열거나 검색어를 구체화해 주세요.'),
                 ),
               Expanded(
-                child: loading
+                child: loading && !hasListing
                     ? const SizedBox.expand()
                     : error != null
                     ? Center(
@@ -381,7 +405,8 @@ class _FolderScreenState extends State<FolderScreen> {
                                           : entry.supportsDelete
                                           ? '삭제하려면 폴더 쓰기 권한을 허용해 주세요'
                                           : '이 저장소는 파일 삭제를 지원하지 않습니다',
-                                      onPressed: opening || !entry.canDelete
+                                      onPressed:
+                                          loading || opening || !entry.canDelete
                                           ? null
                                           : () => deleteFile(entry),
                                       icon: const Icon(Icons.delete_outline),

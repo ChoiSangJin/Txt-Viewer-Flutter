@@ -258,7 +258,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.4.9',
+              applicationVersion: '1.4.10',
             ),
           ),
         ],
