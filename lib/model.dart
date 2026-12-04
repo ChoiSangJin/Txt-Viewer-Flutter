@@ -23,12 +23,7 @@ class ReadingSettings {
   ReadingSettings.fromJson(Map<String, dynamic> json) {
     tapTurns = json['tapTurns'] != false;
     volumeTurns = json['volumeTurns'] != false;
-    if ([
-      'RIDIBatang',
-      'KoPubBatang',
-      'Pretendard',
-      'NanumMyeongjo',
-    ].contains(json['font'])) {
+    if (['RIDIBatang', 'MaruBuri', 'GowunDodum'].contains(json['font'])) {
       font = json['font'] as String;
     }
     fontSize = ((json['size'] as num?)?.toDouble() ?? 20)
