@@ -36,13 +36,13 @@ void main() {
     final original = LibraryModel(platform);
     original.books.add(Book('book', '이야기.txt', offset: 123));
     original.settings.theme = ReaderTheme.black;
-    original.settings.font = 'NanumMyeongjo';
+    original.settings.font = 'GowunDodum';
     original.settings.paragraphSpace = 24;
     await original.save();
     final restored = LibraryModel(platform);
     await restored.load();
     expect(restored.books.single.offset, 123);
-    expect(restored.settings.font, 'NanumMyeongjo');
+    expect(restored.settings.font, 'GowunDodum');
     expect(restored.settings.theme, ReaderTheme.black);
     expect(restored.settings.paragraphSpace, 24);
     expect(jsonDecode(platform.state!)['books'], hasLength(1));
@@ -257,7 +257,7 @@ void main() {
           .widget<DropdownButtonFormField<String>>(
             find.byType(DropdownButtonFormField<String>),
           )
-          .onChanged!('NanumMyeongjo');
+          .onChanged!('MaruBuri');
       for (var i = 0; i < 80; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -269,7 +269,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(book.offset, 500000);
       expect(model.settings.fontSize, 30);
-      expect(model.settings.font, 'NanumMyeongjo');
+      expect(model.settings.font, 'MaruBuri');
       expect(find.byType(CircularProgressIndicator), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

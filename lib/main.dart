@@ -13,9 +13,8 @@ Future<void> main() async {
   LicenseRegistry.addLicense(() async* {
     for (final entry in {
       '리디바탕': 'assets/fonts/RIDI-LICENSE.md',
-      'KoPub 바탕': 'assets/fonts/KoPub-LICENSE.txt',
-      'Pretendard': 'assets/fonts/Pretendard-LICENSE.txt',
-      '나눔명조': 'assets/fonts/NanumMyeongjo-OFL.txt',
+      '마루 부리': 'assets/fonts/MaruBuri-OFL.txt',
+      '고운 돋움': 'assets/fonts/GowunDodum-OFL.txt',
     }.entries) {
       yield LicenseEntryWithLineBreaks([
         entry.key,
@@ -93,7 +92,6 @@ ThemeData paperTheme(Color page, Color ink) {
           outlineVariant: tone(.18),
         ),
     scaffoldBackgroundColor: page,
-    fontFamily: 'Pretendard',
     useMaterial3: true,
   );
 }

@@ -89,9 +89,8 @@ class _ReaderScreenState extends State<ReaderScreen>
           final loader = FontLoader(font)
             ..addFont(
               rootBundle.load(switch (font) {
-                'KoPubBatang' => 'assets/fonts/kopub.ttf',
-                'Pretendard' => 'assets/fonts/pretendard.ttf',
-                'NanumMyeongjo' => 'assets/fonts/NanumMyeongjo-Regular.ttf',
+                'MaruBuri' => 'assets/fonts/MaruBuri-Regular.otf',
+                'GowunDodum' => 'assets/fonts/GowunDodum-Regular.ttf',
                 _ => 'assets/fonts/ridi.otf',
               }),
             );
@@ -261,16 +260,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                             child: Text('리디바탕'),
                           ),
                           DropdownMenuItem(
-                            value: 'KoPubBatang',
-                            child: Text('KoPub 바탕'),
+                            value: 'MaruBuri',
+                            child: Text('마루 부리'),
                           ),
                           DropdownMenuItem(
-                            value: 'NanumMyeongjo',
-                            child: Text('나눔명조'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Pretendard',
-                            child: Text('프리텐다드'),
+                            value: 'GowunDodum',
+                            child: Text('고운 돋움'),
                           ),
                         ],
                         onChanged: (v) {

@@ -81,9 +81,8 @@ void main() {
   setUpAll(() async {
     for (final entry in {
       'RIDIBatang': 'ridi.otf',
-      'KoPubBatang': 'kopub.ttf',
-      'Pretendard': 'pretendard.ttf',
-      'NanumMyeongjo': 'NanumMyeongjo-Regular.ttf',
+      'MaruBuri': 'MaruBuri-Regular.otf',
+      'GowunDodum': 'GowunDodum-Regular.ttf',
     }.entries) {
       final loader = FontLoader(entry.key)
         ..addFont(rootBundle.load('assets/fonts/${entry.value}'));
@@ -181,12 +180,7 @@ void main() {
         offset += c.length;
         boundaries.add(offset);
       }
-      for (final family in [
-        'RIDIBatang',
-        'KoPubBatang',
-        'Pretendard',
-        'NanumMyeongjo',
-      ]) {
+      for (final family in ['RIDIBatang', 'MaruBuri', 'GowunDodum']) {
         for (final size in [const Size(240, 320), const Size(420, 760)]) {
           final pages = session(
             text,
@@ -225,12 +219,7 @@ void main() {
         350,
         '한글 소설 문장과 English words를 함께 읽습니다. ',
       ).join();
-      for (final family in [
-        'RIDIBatang',
-        'KoPubBatang',
-        'Pretendard',
-        'NanumMyeongjo',
-      ]) {
+      for (final family in ['RIDIBatang', 'MaruBuri', 'GowunDodum']) {
         final pages = session(
           text,
           font: style.copyWith(fontFamily: family),
