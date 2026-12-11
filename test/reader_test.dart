@@ -208,7 +208,7 @@ void main() {
     expect(restored.books.last.page, isNull);
   });
   testWidgets(
-    'tapping the page only turns pages and history shows the current page',
+    'tapping the lower and upper halves turns pages and updates history',
     (tester) async {
       final platform = FakePlatform();
       final model = LibraryModel(platform);
@@ -226,15 +226,15 @@ void main() {
       }
       expect(book.page, 1);
       final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-      // The centre used to open the settings sheet; it now belongs to "next".
-      await tester.tapAt(Offset(size.width * .55, size.height * .5));
+      // Tap immediately below and above the midpoint on both sides.
+      await tester.tapAt(Offset(size.width * .25, size.height / 2 + 1));
       await tester.pump();
       expect(find.text('서재로 돌아가기'), findsNothing);
       expect(book.page, 2);
-      await tester.tapAt(Offset(size.width * .55, size.height * .5));
+      await tester.tapAt(Offset(size.width * .75, size.height / 2 + 1));
       await tester.pump();
       expect(book.page, 3);
-      await tester.tapAt(Offset(size.width * .45, size.height * .5));
+      await tester.tapAt(Offset(size.width * .75, size.height / 2 - 1));
       await tester.pump();
       expect(book.page, 2);
       await tester.tap(find.byTooltip('읽기 설정'));

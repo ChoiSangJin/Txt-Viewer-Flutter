@@ -45,7 +45,7 @@ Future<bool?> showReadingSettings(
                     ],
                   ),
                   SwitchListTile(
-                    title: const Text('좌우 탭으로 페이지 이동'),
+                    title: const Text('상하 탭으로 페이지 이동'),
                     value: settings.tapTurns,
                     onChanged: (value) =>
                         change(() => settings.tapTurns = value),
