@@ -251,13 +251,10 @@ class _ReaderScreenState extends State<ReaderScreen>
           }
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapUp: !settings.tapTurns
-                ? null
-                : (event) {
-                    // The whole page turns pages; settings open from their button.
-                    final midpoint = constraints.maxHeight / 2;
-                    turn(event.localPosition.dy < midpoint ? -1 : 1);
-                  },
+            onTapUp: (event) {
+              final midpoint = constraints.maxHeight / 2;
+              turn(event.localPosition.dy < midpoint ? -1 : 1);
+            },
             onHorizontalDragStart: (_) => dragDistance = 0,
             onHorizontalDragUpdate: (event) => dragDistance += event.delta.dx,
             onHorizontalDragEnd: (event) {

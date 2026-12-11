@@ -9,19 +9,17 @@ class ReadingSettings {
   String font = 'RIDIBatang';
   double fontSize = 20, lineHeight = 1.7, paragraphSpace = 12;
   ReaderTheme theme = ReaderTheme.system;
-  bool tapTurns = true, volumeTurns = true;
+  bool volumeTurns = true;
   Map<String, dynamic> toJson() => {
     'font': font,
     'size': fontSize,
     'height': lineHeight,
     'paragraph': paragraphSpace,
     'theme': theme.name,
-    'tapTurns': tapTurns,
     'volumeTurns': volumeTurns,
   };
   ReadingSettings();
   ReadingSettings.fromJson(Map<String, dynamic> json) {
-    tapTurns = json['tapTurns'] != false;
     volumeTurns = json['volumeTurns'] != false;
     if (['RIDIBatang', 'MaruBuri', 'GowunDodum'].contains(json['font'])) {
       font = json['font'] as String;
