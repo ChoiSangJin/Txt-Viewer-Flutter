@@ -208,10 +208,11 @@ void main() {
     expect(restored.books.last.page, isNull);
   });
   testWidgets(
-    'tapping the lower and upper halves turns pages and updates history',
+    'single taps turn pages even with a disabled setting from an older version',
     (tester) async {
       final platform = FakePlatform();
-      final model = LibraryModel(platform);
+      final model = LibraryModel(platform)
+        ..settings = ReadingSettings.fromJson({'tapTurns': false});
       final book = Book('tap-book', '탭 넘김.txt');
       model.books.add(book);
       await tester.pumpWidget(ReaderApp(model: model));
@@ -226,6 +227,12 @@ void main() {
       }
       expect(book.page, 1);
       final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+      await tester.dragFrom(
+        Offset(size.width / 2, size.height * .75),
+        Offset(0, -size.height / 2),
+      );
+      await tester.pump();
+      expect(book.page, 1);
       // Tap immediately below and above the midpoint on both sides.
       await tester.tapAt(Offset(size.width * .25, size.height / 2 + 1));
       await tester.pump();
