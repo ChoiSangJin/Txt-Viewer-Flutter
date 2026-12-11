@@ -255,9 +255,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                 ? null
                 : (event) {
                     // The whole page turns pages; settings open from their button.
-                    final fraction =
-                        event.localPosition.dx / constraints.maxWidth;
-                    turn(fraction < 0.5 ? -1 : 1);
+                    final midpoint = constraints.maxHeight / 2;
+                    turn(event.localPosition.dy < midpoint ? -1 : 1);
                   },
             onHorizontalDragStart: (_) => dragDistance = 0,
             onHorizontalDragUpdate: (event) => dragDistance += event.delta.dx,
