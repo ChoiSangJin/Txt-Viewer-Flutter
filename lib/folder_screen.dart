@@ -409,6 +409,9 @@ class _FolderScreenState extends State<FolderScreen> {
                                           loading || opening || !entry.canDelete
                                           ? null
                                           : () => deleteFile(entry),
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.error,
                                       icon: const Icon(Icons.delete_outline),
                                     ),
                               onTap: opening
