@@ -13,6 +13,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     for (final entry in {
+      '배민 주아체': 'assets/fonts/Jua-OFL.txt',
+      '프리텐다드': 'assets/fonts/Pretendard-LICENSE.txt',
       '리디바탕': 'assets/fonts/RIDI-LICENSE.md',
       '마루 부리': 'assets/fonts/MaruBuri-OFL.txt',
       '고운 돋움': 'assets/fonts/GowunDodum-OFL.txt',
@@ -23,6 +25,7 @@ Future<void> main() async {
     }
   });
   final model = LibraryModel(ReaderPlatform());
+  await model.restoreLocalFont();
   String? error;
   try {
     await model.load();
@@ -45,6 +48,10 @@ class ReaderApp extends StatelessWidget {
       final chosen = settings.colors(settings.theme, Brightness.light);
       final dark =
           chosen.page.computeLuminance() < chosen.ink.computeLuminance();
+      // Keep library controls legible even with a mid-tone custom reading page.
+      final base = settings.theme == ReaderTheme.custom
+          ? Color.lerp(chosen.page, dark ? Colors.black : Colors.white, .68)!
+          : chosen.page;
       return MaterialApp(
         title: '고요 · TXT 리더',
         debugShowCheckedModeBanner: false,
@@ -54,16 +61,12 @@ class ReaderApp extends StatelessWidget {
             ? ThemeMode.dark
             : ThemeMode.light,
         theme: paperTheme(
-          settings.theme == ReaderTheme.custom || dark
-              ? const Color(0xfff8f4ea)
-              : chosen.page,
+          dark ? const Color(0xfff8f4ea) : base,
           false,
           settings.font,
         ),
         darkTheme: paperTheme(
-          settings.theme == ReaderTheme.custom || !dark
-              ? const Color(0xff1e1e1e)
-              : chosen.page,
+          !dark ? const Color(0xff1e1e1e) : base,
           true,
           settings.font,
         ),
@@ -74,28 +77,47 @@ class ReaderApp extends StatelessWidget {
 }
 
 ThemeData paperTheme(Color page, bool dark, String font) {
-  final primary = dark ? const Color(0xffa3c9ac) : const Color(0xff466553);
-  final ink = dark ? const Color(0xffd8d3c8) : const Color(0xff2d302d);
-  final card = dark ? const Color(0xff292d2a) : const Color(0xfffffcf5);
-  final selected = dark ? const Color(0xff34483b) : const Color(0xffdde8df);
+  // Accents follow the page hue. Use tonal surfaces for navigation and progress tracks too.
+  final primary = switch (page.toARGB32()) {
+    0xff17212d => const Color(0xffa4c9ee),
+    0xff1b2a22 => const Color(0xffa3c9ac),
+    0xff1e1e1e => const Color(0xffd7c9b6),
+    0xff000000 => const Color(0xffcecece),
+    0xfff1e7d0 => const Color(0xff73502d),
+    0xfff8f4ea => const Color(0xff70573c),
+    0xffe3ebdd => const Color(0xff405f48),
+    0xfff2f2f0 => const Color(0xff505257),
+    _ => Color.lerp(page, dark ? Colors.white : Colors.black, .73)!,
+  };
+  final ink = Color.lerp(
+    page,
+    dark ? Colors.white : Colors.black,
+    dark ? .80 : .82,
+  )!;
+  final card = Color.lerp(
+    page,
+    dark ? primary : Colors.white,
+    dark ? .095 : .48,
+  )!;
+  final selected = Color.lerp(page, primary, dark ? .21 : .13)!;
   final scheme =
       ColorScheme.fromSeed(
         seedColor: primary,
         brightness: dark ? Brightness.dark : Brightness.light,
       ).copyWith(
         primary: primary,
-        onPrimary: dark ? const Color(0xff17251c) : Colors.white,
+        onPrimary: dark ? page : Colors.white,
         surface: page,
         onSurface: ink,
+        surfaceContainerLowest: page,
+        surfaceContainerHighest: Color.lerp(page, primary, .12),
         surfaceContainerLow: card,
         surfaceContainer: card,
         surfaceContainerHigh: card,
-        onSurfaceVariant: dark
-            ? const Color(0xffabafa9)
-            : const Color(0xff60655f),
+        onSurfaceVariant: Color.lerp(page, ink, .80),
         secondaryContainer: selected,
         onSecondaryContainer: primary,
-        outline: dark ? const Color(0xff909990) : const Color(0xff777e76),
+        outline: Color.lerp(page, ink, .62),
         error: dark ? const Color(0xffffb4ab) : const Color(0xffad403b),
       );
   return ThemeData(
@@ -106,7 +128,12 @@ ThemeData paperTheme(Color page, bool dark, String font) {
       backgroundColor: primary,
       foregroundColor: scheme.onPrimary,
     ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: primary,
+      linearTrackColor: selected,
+    ),
     navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: card,
       indicatorColor: selected,
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
@@ -447,7 +474,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.6.0',
+              applicationVersion: '1.6.1',
             ),
           ),
         ],

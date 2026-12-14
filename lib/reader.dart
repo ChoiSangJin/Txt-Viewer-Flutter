@@ -135,12 +135,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     final style = settings.style;
     final spacing = settings.paragraphSpace;
     final font = settings.font;
-    if (!readyFonts.contains(font)) {
+    if (font != memomentFamily && !readyFonts.contains(font)) {
       try {
         await loadedFonts.putIfAbsent(font, () {
           final loader = FontLoader(font)
             ..addFont(
               rootBundle.load(switch (font) {
+                'Jua' => 'assets/fonts/Jua-Regular.ttf',
+                'Pretendard' => 'assets/fonts/pretendard.ttf',
                 'MaruBuri' => 'assets/fonts/MaruBuri-Regular.otf',
                 'GowunDodum' => 'assets/fonts/GowunDodum-Regular.ttf',
                 _ => 'assets/fonts/ridi.otf',

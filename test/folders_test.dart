@@ -132,7 +132,7 @@ void main() {
       expect(model.folders, isEmpty);
       expect(model.books.single.offset, 125);
       expect(model.books.single.sourceUri, isNull);
-      expect(model.settings.font, 'RIDIBatang');
+      expect(model.settings.font, 'Pretendard');
     },
   );
 

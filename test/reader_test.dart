@@ -31,6 +31,66 @@ class FakePlatform extends ReaderPlatform {
 }
 
 void main() {
+  test('midnight library uses blue surfaces, controls and progress', () {
+    final ui = paperTheme(const Color(0xff17212d), true, 'Jua');
+    for (final c in [
+      ui.colorScheme.surfaceContainerLow,
+      ui.navigationBarTheme.backgroundColor!,
+      ui.navigationBarTheme.indicatorColor!,
+      ui.floatingActionButtonTheme.backgroundColor!,
+      ui.progressIndicatorTheme.color!,
+      ui.progressIndicatorTheme.linearTrackColor!,
+    ]) {
+      expect(c.b, greaterThan(c.g));
+      expect(c.g, greaterThan(c.r));
+    }
+    expect(
+      ui.colorScheme.primary,
+      isNot(
+        paperTheme(const Color(0xff1b2a22), true, 'Jua').colorScheme.primary,
+      ),
+    );
+  });
+  test(
+    'new fonts survive restore and missing private file falls back safely',
+    () async {
+      for (final font in ['Jua', 'Pretendard', memomentFamily]) {
+        final platform = FakePlatform();
+        final model = LibraryModel(platform);
+        model.settings.font = font;
+        await model.save();
+        final ready = LibraryModel(platform)..localFontReady = true;
+        await ready.load();
+        expect(ready.settings.font, font);
+        final missing = LibraryModel(platform);
+        await missing.load();
+        expect(
+          missing.settings.font,
+          font == memomentFamily ? 'RIDIBatang' : font,
+        );
+      }
+    },
+  );
+  testWidgets('cancel private font selection preserves current font', (
+    tester,
+  ) async {
+    final model = LibraryModel(FakePlatform());
+    await tester.pumpWidget(ReaderApp(model: model));
+    await tester.tap(find.byTooltip('목록에서 읽기 설정'));
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    final choice = find.text('메모먼트 꾹꾹체').last;
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(model.settings.font, 'RIDIBatang');
+    expect(tester.state<FormFieldState<String>>(dropdown).value, 'RIDIBatang');
+  });
   test('all preset inks and UI outlines meet minimum contrast', () {
     final settings = ReadingSettings();
     for (final theme in ReaderTheme.values) {

@@ -6,6 +6,18 @@ import 'folder_models.dart';
 /// Android SAF and app-private persistence. No network or broad storage access.
 class ReaderPlatform {
   static const channel = MethodChannel('txt_viewer/storage');
+  Future<bool> loadLocalFont({required bool pick}) async {
+    final path = await channel.invokeMethod<String>(
+      pick ? 'pickMemoment' : 'localMemoment',
+    );
+    if (path == null) return false;
+    final bytes = await File(path).readAsBytes();
+    final loader = FontLoader('MemomentKkukkukk')
+      ..addFont(Future.value(ByteData.sublistView(bytes)));
+    await loader.load();
+    return true;
+  }
+
   Future<Map<String, dynamic>?> pickBook() async {
     final result = await channel.invokeMapMethod<String, dynamic>('pickBook');
     return result == null ? null : _withText(result);
