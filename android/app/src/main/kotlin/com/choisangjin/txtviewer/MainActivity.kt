@@ -43,17 +43,21 @@ class MainActivity : FlutterActivity() {
                     if (call.argument<Boolean>("awake") == true) window.addFlags(flag) else window.clearFlags(flag)
                     result.success(null)
                 }
-                "records", "selectPreview" -> {
+                "localMemoment" -> background(result) {
+                    File(noBackupFilesDir, "MemomentKkukkukk.font").takeIf { it.isFile }?.absolutePath
+                }
+                "records", "selectPreview", "pickMemoment" -> {
                     if (pendingPick != null) { result.error("BUSY", "선택기가 열려 있습니다.", null); return@setMethodCallHandler }
+                    val font = call.method == "pickMemoment"
                     val preview = call.method == "selectPreview"
                     backupExport = call.arguments as? String
                     pendingPick = result
                     try {
                         startActivityForResult(Intent(if (backupExport == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
-                            type = if (preview) "*/*" else "application/json"
+                            type = if (preview || font) "*/*" else "application/json"
                             if (backupExport != null) putExtra(Intent.EXTRA_TITLE, "goyo-records.json")
-                        }, if (preview) 4204 else 4203)
+                        }, if (font) 4205 else if (preview) 4204 else 4203)
                     } catch (e: Exception) {
                         pendingPick = null; backupExport = null
                         result.error("PICKER", "선택기를 열 수 없습니다.", null)
@@ -224,7 +228,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Activity result API required by FlutterActivity compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode !in 4201..4204) return
+        if (requestCode !in 4201..4205) return
         val result = pendingPick ?: return
         pendingPick = null
         val expected = expectedFolder
@@ -234,7 +238,29 @@ class MainActivity : FlutterActivity() {
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) { result.success(null); return }
         background(result) {
-            if (requestCode == 4204) {
+            if (requestCode == 4205) {
+                val target = File(noBackupFilesDir, "MemomentKkukkukk.font")
+                val tmp = File.createTempFile("font", ".tmp", noBackupFilesDir)
+                try {
+                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        tmp.outputStream().use { out ->
+                            val buffer = ByteArray(16384)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                total += n
+                                require(total <= 16 * 1024 * 1024)
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                    require(MemomentFont.matches(tmp))
+                    android.graphics.Typeface.createFromFile(tmp)
+                    android.system.Os.rename(tmp.absolutePath, target.absolutePath)
+                    target.absolutePath
+                } finally { tmp.delete() }
+            } else if (requestCode == 4204) {
                 previewUri = uri
                 displayName(uri, "문서")
             } else if (requestCode == 4203) {
