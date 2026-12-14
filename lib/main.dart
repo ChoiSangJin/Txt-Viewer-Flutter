@@ -25,7 +25,6 @@ Future<void> main() async {
     }
   });
   final model = LibraryModel(ReaderPlatform());
-  await model.restoreLocalFont();
   String? error;
   try {
     await model.load();
@@ -474,7 +473,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.6.1',
+              applicationVersion: '1.6.2',
             ),
           ),
         ],

@@ -52,44 +52,44 @@ void main() {
     );
   });
   test(
-    'new fonts survive restore and missing private file falls back safely',
+    'removed font falls back for current and saved settings without losing records',
     () async {
-      for (final font in ['Jua', 'Pretendard', memomentFamily]) {
-        final platform = FakePlatform();
-        final model = LibraryModel(platform);
-        model.settings.font = font;
-        await model.save();
-        final ready = LibraryModel(platform)..localFontReady = true;
-        await ready.load();
-        expect(ready.settings.font, font);
-        final missing = LibraryModel(platform);
-        await missing.load();
-        expect(
-          missing.settings.font,
-          font == memomentFamily ? 'RIDIBatang' : font,
-        );
-      }
+      final platform = FakePlatform();
+      final old = LibraryModel(platform);
+      old.settings
+        ..font = 'MemomentKkukkukk'
+        ..theme = ReaderTheme.midnight;
+      old.savedSettings = ReadingSettings()..font = old.settings.font;
+      old.books.add(Book('a', '소설.txt', offset: 123)..marks[42] = '메모');
+      await old.save();
+      final model = LibraryModel(platform);
+      await model.load();
+      expect(model.settings.font, 'RIDIBatang');
+      expect(model.savedSettings!.font, 'RIDIBatang');
+      expect(model.settings.theme, ReaderTheme.midnight);
+      expect(model.books.single.offset, 123);
+      expect(model.books.single.marks[42], '메모');
+      expect(model.exportRecords(), isNot(contains(old.settings.font)));
     },
   );
-  testWidgets('cancel private font selection preserves current font', (
-    tester,
-  ) async {
+  testWidgets('settings offer exactly five bundled fonts', (tester) async {
     final model = LibraryModel(FakePlatform());
     await tester.pumpWidget(ReaderApp(model: model));
     await tester.tap(find.byTooltip('목록에서 읽기 설정'));
     await tester.pumpAndSettle();
-    final dropdown = find.byType(DropdownButtonFormField<String>);
-    await tester.ensureVisible(dropdown);
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
-    final choice = find.text('메모먼트 꾹꾹체').last;
-    await tester.ensureVisible(choice);
-    await tester.tap(choice);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('취소'));
-    await tester.pumpAndSettle();
-    expect(model.settings.font, 'RIDIBatang');
-    expect(tester.state<FormFieldState<String>>(dropdown).value, 'RIDIBatang');
+    final field = tester.widget<DropdownButton<String>>(
+      find.descendant(
+        of: find.byType(DropdownButtonFormField<String>),
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    expect(field.items!.map((item) => item.value), [
+      'RIDIBatang',
+      'MaruBuri',
+      'GowunDodum',
+      'Jua',
+      'Pretendard',
+    ]);
   });
   test('all preset inks and UI outlines meet minimum contrast', () {
     final settings = ReadingSettings();

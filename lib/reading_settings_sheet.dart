@@ -104,7 +104,7 @@ Future<bool?> showReadingSettings(
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
-                    key: UniqueKey(),
+                    key: ValueKey(settings.font),
                     initialValue: settings.font,
                     decoration: const InputDecoration(labelText: '글꼴'),
                     isExpanded: true,
@@ -114,55 +114,12 @@ Future<bool?> showReadingSettings(
                           value: entry.key,
                           child: Text(
                             entry.value,
-                            style: TextStyle(
-                              fontFamily:
-                                  entry.key == memomentFamily &&
-                                      !model.localFontReady
-                                  ? null
-                                  : entry.key,
-                            ),
+                            style: TextStyle(fontFamily: entry.key),
                           ),
                         ),
                     ],
-                    onChanged: (v) async {
-                      if (v == null) return;
-                      if (v == memomentFamily && !model.localFontReady) {
-                        refresh(() {});
-                        final pick = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('메모먼트 꾹꾹체'),
-                            content: const Text(
-                              '기기에 저장한 메모먼트 꾹꾹체 원본 TTF 또는 OTF 파일을 선택하세요. 앱에 한 번 저장하면 오프라인에서도 사용할 수 있습니다.',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, false),
-                                child: const Text('취소'),
-                              ),
-                              FilledButton(
-                                onPressed: () => Navigator.pop(ctx, true),
-                                child: const Text('글꼴 선택'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (!context.mounted || pick != true) return;
-                        try {
-                          model.localFontReady = await model.platform
-                              .loadLocalFont(pick: true);
-                          if (!model.localFontReady || !context.mounted) return;
-                        } catch (_) {
-                          if (context.mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('메모먼트 꾹꾹체 원본 글꼴 파일을 확인해 주세요.'),
-                              ),
-                            );
-                          return;
-                        }
-                      }
-                      change(() => settings.font = v);
+                    onChanged: (v) {
+                      if (v != null) change(() => settings.font = v);
                     },
                   ),
                   const SizedBox(height: 16),
