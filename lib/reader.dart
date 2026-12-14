@@ -135,7 +135,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final style = settings.style;
     final spacing = settings.paragraphSpace;
     final font = settings.font;
-    if (font != memomentFamily && !readyFonts.contains(font)) {
+    if (!readyFonts.contains(font)) {
       try {
         await loadedFonts.putIfAbsent(font, () {
           final loader = FontLoader(font)

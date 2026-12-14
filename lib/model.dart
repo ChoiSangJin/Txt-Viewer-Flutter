@@ -28,14 +28,12 @@ double contrastRatio(ReadingColors colors) {
   return a > b ? a / b : b / a;
 }
 
-const memomentFamily = 'MemomentKkukkukk';
 const fontNames = {
   'RIDIBatang': '리디바탕',
   'MaruBuri': '마루 부리',
   'GowunDodum': '고운 돋움',
   'Jua': '배민 주아체',
   'Pretendard': '프리텐다드',
-  memomentFamily: '메모먼트 꾹꾹체',
 };
 
 class ReadingSettings {
@@ -196,22 +194,6 @@ class LibraryModel extends ChangeNotifier {
   Future<void> _writes = Future.value();
   String? persistenceError;
   LibraryModel(this.platform);
-  bool localFontReady = false;
-  Future<void> restoreLocalFont() async {
-    try {
-      localFontReady = await platform.loadLocalFont(pick: false);
-    } catch (_) {
-      localFontReady = false;
-    }
-  }
-
-  void _checkFont() {
-    if (localFontReady) return;
-    for (final value in [settings, savedSettings]) {
-      if (value?.font == memomentFamily) value!.font = 'RIDIBatang';
-    }
-  }
-
   Future<void> load() async {
     try {
       final raw = await platform.loadState();
@@ -230,7 +212,6 @@ class LibraryModel extends ChangeNotifier {
     copy._decode(jsonDecode(raw) as Map<String, dynamic>);
     settings = copy.settings;
     savedSettings = copy.savedSettings;
-    _checkFont();
     books
       ..clear()
       ..addAll(copy.books);
@@ -333,7 +314,6 @@ class LibraryModel extends ChangeNotifier {
     }
     settings = incoming.settings;
     savedSettings = incoming.savedSettings;
-    _checkFont();
     changed();
     return count;
   }
