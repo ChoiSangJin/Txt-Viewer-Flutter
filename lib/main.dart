@@ -143,7 +143,136 @@ class _LibraryScreenState extends State<LibraryScreen> {
     super.dispose();
   }
 
-  Future<void> open({Book? book}) async {
+  String filter = '전체';
+  Future<void> records(bool export) async {
+    if (!export &&
+        !await confirmAction(
+          context,
+          title: '독서 기록을 복원할까요?',
+          message: '설정과 같은 문서 ID의 독서 기록 및 책갈피를 덮어씁니다. TXT는 먼저 불러와 주세요.',
+          confirmLabel: '가져오기',
+        ))
+      return;
+    if (!mounted) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final data = await widget.model.platform.records(
+        export ? widget.model.exportRecords() : null,
+      );
+      if (data == null || !mounted) return;
+      final message = export
+          ? '설정과 독서 기록을 내보냈습니다. TXT 본문은 제외됩니다.'
+          : '설정과 책 ${widget.model.importRecords(data)}권의 기록을 복원했습니다.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (_) {
+      if (mounted)
+        setState(() => error = '기록 파일을 처리하지 못했습니다. 파일과 접근 권한을 확인해 주세요.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> manage(Book book, String action) async {
+    switch (action) {
+      case '즐겨찾기':
+        book.favorite = !book.favorite;
+      case '완독':
+        book.finished = !book.finished;
+      case '복원':
+        book.hidden = false;
+      case '사본 삭제':
+        if (!await confirmAction(
+              context,
+              title: '앱 사본을 삭제할까요?',
+              message:
+                  '${book.name}\n앱에 저장된 사본과 독서 기록, 책갈피를 삭제합니다. 기기 원본은 유지됩니다.',
+              confirmLabel: '사본 삭제',
+              destructive: true,
+            ) ||
+            !mounted)
+          return;
+        setState(() => busy = true);
+        try {
+          await widget.model.platform.removeCopy(book.id);
+          widget.model.books.remove(book);
+        } catch (_) {
+          if (mounted) setState(() => error = '앱 사본 삭제에 실패했습니다.');
+          return;
+        } finally {
+          if (mounted) setState(() => busy = false);
+        }
+    }
+    widget.model.changed();
+  }
+
+  Future<Map<String, dynamic>?> manualImport() async {
+    final platform = widget.model.platform;
+    final name = await platform.selectPreview();
+    if (name == null || !mounted) return null;
+    String encoding = 'UTF-8';
+    var preview = platform.preview(encoding);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          scrollable: true,
+          title: Text(name),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButton<String>(
+                value: encoding,
+                items: [
+                  for (final c in ['UTF-8', 'MS949', 'UTF-16LE', 'UTF-16BE'])
+                    DropdownMenuItem(
+                      value: c,
+                      child: Text(c == 'MS949' ? 'CP949' : c),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null)
+                    refresh(() {
+                      encoding = v;
+                      preview = platform.preview(v);
+                    });
+                },
+              ),
+              FutureBuilder<String?>(
+                key: ValueKey(encoding),
+                future: preview,
+                builder: (context, snap) => Text(
+                  snap.data ??
+                      (snap.hasError
+                          ? '변환할 수 없습니다. 다른 인코딩을 선택하세요.'
+                          : '불러오는 중…'),
+                  maxLines: 10,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, encoding),
+              child: const Text('불러오기'),
+            ),
+          ],
+        ),
+      ),
+    );
+    return choice == null ? null : platform.applyEncoding(choice);
+  }
+
+  Future<void> open({Book? book, bool manual = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -153,7 +282,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final Book opened;
     try {
       if (book == null) {
-        final imported = await widget.model.platform.pickBook();
+        final imported = manual
+            ? await manualImport()
+            : await widget.model.platform.pickBook();
         if (imported == null) return;
         opened = widget.model.acceptImport(imported);
         text = imported['text'] as String;
@@ -162,6 +293,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
         widget.model.markOpened(book);
         opened = book;
       }
+    } on PlatformException catch (e) {
+      if (mounted)
+        setState(
+          () => error = e.message?.contains('50MiB') == true
+              ? '50MiB 이하 TXT를 선택하세요.'
+              : '파일을 열지 못했습니다. 서재 관리에서 인코딩을 선택해 보세요.',
+        );
+      return;
     } catch (_) {
       if (mounted)
         setState(() => error = '파일을 열지 못했습니다. 파일 상태와 접근 권한을 확인해 주세요.');
@@ -253,7 +392,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final blocked = busy || widget.startupError != null;
     final query = search.text.trim().toLowerCase();
-    final books = widget.model.recentBooks
+    final books = widget.model.books
+        .where(
+          (b) => filter == '숨김'
+              ? b.hidden
+              : !b.hidden &&
+                    switch (filter) {
+                      '읽는 중' =>
+                        !b.finished && b.lastRead != null ||
+                            !b.finished && b.offset > 0,
+                      '완독' => b.finished,
+                      '즐겨찾기' => b.favorite,
+                      _ => true,
+                    },
+        )
         .where((book) => book.name.toLowerCase().contains(query))
         .toList();
     final folders =
@@ -270,9 +422,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
           IconButton(
             tooltip: '목록에서 읽기 설정',
             icon: const Icon(Icons.tune),
-            onPressed: busy
+            onPressed: blocked
                 ? null
                 : () => showReadingSettings(context, widget.model),
+          ),
+          PopupMenuButton<String>(
+            enabled: !blocked,
+            tooltip: '서재 관리',
+            onSelected: (v) {
+              if (v == '인코딩 선택해서 열기') {
+                open(manual: true);
+              } else {
+                records(v == '기록 내보내기');
+              }
+            },
+            itemBuilder: (_) => [
+              for (final label in ['인코딩 선택해서 열기', '기록 내보내기', '기록 가져오기'])
+                PopupMenuItem(value: label, child: Text(label)),
+            ],
           ),
           IconButton(
             tooltip: '앱과 글꼴 정보',
@@ -280,7 +447,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.5.0',
+              applicationVersion: '1.6.0',
             ),
           ),
         ],
@@ -322,9 +489,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                tab == 0 ? '최근 읽은 책' : '자주 읽는 폴더',
-                style: Theme.of(context).textTheme.headlineLarge,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tab == 0 ? '최근 읽은 책' : '자주 읽는 폴더',
+                      style: Theme.of(context).textTheme.headlineLarge,
+                    ),
+                  ),
+                  if (tab == 0)
+                    DropdownButton<String>(
+                      value: filter,
+                      items: [
+                        for (final f in ['전체', '읽는 중', '완독', '즐겨찾기', '숨김'])
+                          DropdownMenuItem(value: f, child: Text(f)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => filter = v);
+                      },
+                    ),
+                ],
               ),
               const SizedBox(height: 8),
               Text(tab == 0 ? '연결 없이, 이야기 속으로.' : '폴더를 저장하고 TXT 파일을 바로 찾아보세요.'),
@@ -417,8 +601,43 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                     iconColor: Theme.of(
                                       context,
                                     ).colorScheme.primary,
-                                    leading: const Icon(
-                                      Icons.menu_book_outlined,
+                                    leading: PopupMenuButton<String>(
+                                      tooltip: '도서 관리',
+                                      enabled: !blocked,
+                                      icon: Icon(
+                                        book.favorite
+                                            ? Icons.star
+                                            : book.finished
+                                            ? Icons.task_alt
+                                            : Icons.more_vert,
+                                        color: book.favorite
+                                            ? (Theme.of(context).brightness ==
+                                                      Brightness.dark
+                                                  ? const Color(0xffe9c879)
+                                                  : const Color(0xff916919))
+                                            : null,
+                                      ),
+                                      onSelected: (v) => manage(book, v),
+                                      itemBuilder: (_) => [
+                                        PopupMenuItem(
+                                          value: '즐겨찾기',
+                                          child: Text(
+                                            book.favorite
+                                                ? '즐겨찾기 해제'
+                                                : '즐겨찾기 추가',
+                                          ),
+                                        ),
+                                        PopupMenuItem(
+                                          value: '완독',
+                                          child: Text(
+                                            book.finished ? '완독 취소' : '완독 표시',
+                                          ),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: '사본 삭제',
+                                          child: Text('앱 사본 삭제'),
+                                        ),
+                                      ],
                                     ),
                                     title: Text(book.name),
                                     subtitle: Column(
@@ -434,6 +653,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                               ? '읽던 곳부터 계속 읽기'
                                               : '새로운 이야기',
                                         ),
+                                        if (book.lastRead != null)
+                                          Text(
+                                            '마지막 읽기 ${book.lastRead}',
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.labelSmall,
+                                          ),
                                         if (book.page != null &&
                                             (book.pages ?? 0) > 0)
                                           Padding(
@@ -450,13 +676,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                           ),
                                       ],
                                     ),
-                                    trailing: IconButton(
-                                      tooltip: '이력에서 지우기',
-                                      icon: const Icon(Icons.close),
-                                      onPressed: blocked
-                                          ? null
-                                          : () => hideBook(book),
-                                    ),
+                                    trailing: book.hidden
+                                        ? IconButton(
+                                            tooltip: '숨김 복원',
+                                            icon: const Icon(Icons.restore),
+                                            onPressed: blocked
+                                                ? null
+                                                : () => manage(book, '복원'),
+                                          )
+                                        : IconButton(
+                                            tooltip: '이력에서 지우기',
+                                            icon: const Icon(Icons.close),
+                                            onPressed: blocked
+                                                ? null
+                                                : () => hideBook(book),
+                                          ),
                                     onTap: blocked
                                         ? null
                                         : () => open(book: book),

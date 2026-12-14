@@ -7,7 +7,7 @@ import java.util.zip.CRC32
 
 /** Derived page metadata only; never writes or removes books or reading history. */
 class PageIndexStore(private val books: File, private val cache: File) {
-    companion object { private const val MAGIC = 0x47595031; private const val MAX_PAGES = 200000 }
+    companion object { private const val MAGIC = 0x47595031; private const val MAX_PAGES = 500000 }
     private fun token(bookId: String, layout: String): String {
         require(bookId.matches(Regex("[a-f0-9-]{36}")))
         require(layout.length <= 2048)

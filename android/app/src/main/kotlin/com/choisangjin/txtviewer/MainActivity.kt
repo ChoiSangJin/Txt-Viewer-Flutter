@@ -19,6 +19,8 @@ import java.util.concurrent.ExecutorService
 class MainActivity : FlutterActivity() {
     private lateinit var channel: MethodChannel
     private var pendingPick: MethodChannel.Result? = null
+    private var backupExport: String? = null
+    private var previewUri: Uri? = null
     private var reading = false
     private val io = Executors.newSingleThreadExecutor()
     private val folderIo = Executors.newSingleThreadExecutor()
@@ -33,6 +35,49 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "setReading" -> { reading = call.arguments == true; result.success(null) }
+                "display" -> {
+                    val attrs = window.attributes
+                    attrs.screenBrightness = (call.argument<Double>("brightness") ?: -1.0).toFloat()
+                    window.attributes = attrs
+                    val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (call.argument<Boolean>("awake") == true) window.addFlags(flag) else window.clearFlags(flag)
+                    result.success(null)
+                }
+                "records", "selectPreview" -> {
+                    if (pendingPick != null) { result.error("BUSY", "선택기가 열려 있습니다.", null); return@setMethodCallHandler }
+                    val preview = call.method == "selectPreview"
+                    backupExport = call.arguments as? String
+                    pendingPick = result
+                    try {
+                        startActivityForResult(Intent(if (backupExport == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = if (preview) "*/*" else "application/json"
+                            if (backupExport != null) putExtra(Intent.EXTRA_TITLE, "goyo-records.json")
+                        }, if (preview) 4204 else 4203)
+                    } catch (e: Exception) {
+                        pendingPick = null; backupExport = null
+                        result.error("PICKER", "선택기를 열 수 없습니다.", null)
+                    }
+                }
+                "preview" -> background(result) {
+                    val uri = requireNotNull(previewUri)
+                    val encoding = call.argument<String>("encoding")
+                    if (call.argument<Boolean>("apply") == true) importDocument(uri, encoding)
+                    else {
+                        val tmp = File.createTempFile("preview", ".txt", cacheDir)
+                        try {
+                            TextDecoder.convert({ requireNotNull(contentResolver.openInputStream(uri)) }, tmp, encoding, true)
+                            tmp.readText().take(500)
+                        } finally { tmp.delete() }
+                    }
+                }
+                "removeCopy" -> background(result) {
+                    val id = call.arguments as String
+                    require(id.matches(Regex("[a-f0-9-]{36}")))
+                    val copy = File(filesDir, "books/$id.txt")
+                    check(!copy.exists() || copy.delete())
+                    null
+                }
                 "pickBook" -> {
                     if (pendingPick != null) {
                         result.error("BUSY", "파일 선택기가 이미 열려 있습니다.", null)
@@ -67,7 +112,7 @@ class MainActivity : FlutterActivity() {
                         FolderStorage(this).list(
                             Uri.parse(args["treeUri"] as String),
                             (args["parentUri"] as String?)?.let { Uri.parse(it) },
-                            args["query"] as String? ?: "", signal
+                            args["query"] as String? ?: "", signal, (args["factor"] as? Int ?: 1).coerceIn(1, 5)
                         )
                     }
                 }
@@ -93,28 +138,41 @@ class MainActivity : FlutterActivity() {
                 }
                 "savePageIndex" -> background(result) {
                     val args = call.arguments as Map<*, *>
-                    val raw = args["ends"] as List<*>
-                    require(raw.size <= 200000)
+                    val raw = args["ends"] as IntArray
+                    require(raw.size <= 500000)
                     PageIndexStore(File(filesDir, "books"), File(cacheDir, "page-index")).save(
                         args["bookId"] as String, pageLayout(args["layout"] as String), args["token"] as String,
-                        raw.map { (it as Number).toInt() }.toIntArray())
+                        raw)
                     null
                 }
                 "readBook" -> background(result) {
                     val id = call.arguments as String
                     require(id.matches(Regex("[a-f0-9-]{36}"))) { "잘못된 파일 ID" }
-                    File(filesDir, "books/$id.txt").readText(Charsets.UTF_8)
+                    File(filesDir, "books/$id.txt").absolutePath
                 }
-                "loadState" -> background(result) {
-                    val file = AtomicFile(File(filesDir, "library.json"))
+                "loadState", "backupState" -> background(result) {
+                    val file = AtomicFile(File(filesDir, if (call.method == "loadState") "library.json" else "previous.json"))
                     try { file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() } }
-                    catch (e: java.io.FileNotFoundException) { null }
+                    catch (e: java.io.FileNotFoundException) {
+                        if (call.method == "loadState" && File(filesDir, "previous.json").exists()) throw e
+                        null
+                    }
                 }
                 "saveState" -> background(result) {
                     val file = AtomicFile(File(filesDir, "library.json"))
+                    val old = try { file.readFully() } catch (_: java.io.FileNotFoundException) { null }
+                    if (old != null && runCatching {
+                        val obj = org.json.JSONObject(String(old, Charsets.UTF_8))
+                        obj.has("books") && obj.has("settings")
+                    }.getOrDefault(false) && call.argument<Boolean>("recovering") != true) {
+                        val backup = AtomicFile(File(filesDir, "previous.json"))
+                        val out = backup.startWrite()
+                        try { out.write(old); backup.finishWrite(out) }
+                        catch (e: Exception) { backup.failWrite(out); throw e }
+                    }
                     val stream = file.startWrite()
                     try {
-                        stream.write((call.arguments as String).toByteArray(Charsets.UTF_8))
+                        stream.write(requireNotNull(call.argument<String>("raw")).toByteArray(Charsets.UTF_8))
                         file.finishWrite(stream)
                     } catch (e: Exception) { file.failWrite(stream); throw e }
                     null
@@ -166,15 +224,37 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Activity result API required by FlutterActivity compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != pickRequest && requestCode != folderRequest) return
+        if (requestCode !in 4201..4204) return
         val result = pendingPick ?: return
         pendingPick = null
         val expected = expectedFolder
         expectedFolder = null
+        val export = backupExport
+        backupExport = null
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) { result.success(null); return }
         background(result) {
-            if (requestCode == folderRequest) {
+            if (requestCode == 4204) {
+                previewUri = uri
+                displayName(uri, "문서")
+            } else if (requestCode == 4203) {
+                if (export != null) {
+                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(export.toByteArray()) }
+                    "ok"
+                } else {
+                    requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
+                        val text = StringBuilder()
+                        val buffer = CharArray(8192)
+                        while (true) {
+                            val n = reader.read(buffer)
+                            if (n < 0) break
+                            require(text.length + n <= 8 * 1024 * 1024)
+                            text.append(buffer, 0, n)
+                        }
+                        text.toString()
+                    }
+                }
+            } else if (requestCode == folderRequest) {
                 require(expected == null || uri.toString() == expected) { "같은 즐겨찾기 폴더를 선택해 주세요." }
                 val flags = ((data?.flags ?: 0) and
                     (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
@@ -196,20 +276,18 @@ class MainActivity : FlutterActivity() {
         } ?: fallback
     }
 
-    private fun importDocument(uri: Uri): Map<String, Any> {
+    private fun importDocument(uri: Uri, encoding: String? = null): Map<String, Any> {
         val name = displayName(uri, "이름 없는 이야기.txt")
         require(name.endsWith(".txt", ignoreCase = true)) { "TXT 파일을 선택해 주세요." }
-        val text = contentResolver.openInputStream(uri)?.use { TextDecoder.read(it) }
-            ?: error("파일을 읽을 수 없습니다.")
-        // Stable identity keeps the book's reading position on repeated imports.
         val id = UUID.nameUUIDFromBytes(uri.toString().toByteArray(Charsets.UTF_8)).toString()
         val folder = File(filesDir, "books").apply { mkdirs() }
-        val file = AtomicFile(File(folder, "$id.txt"))
-        val stream = file.startWrite()
+        val tmp = File.createTempFile("import", ".tmp", folder)
+        val target = File(folder, "$id.txt")
         try {
-            stream.write(text.toByteArray(Charsets.UTF_8)); file.finishWrite(stream)
-        } catch (e: Exception) { file.failWrite(stream); throw e }
-        return mapOf("id" to id, "name" to name, "text" to text, "sourceUri" to uri.toString())
+            TextDecoder.convert({ requireNotNull(contentResolver.openInputStream(uri)) }, tmp, encoding)
+            android.system.Os.rename(tmp.absolutePath, target.absolutePath)
+        } finally { tmp.delete() }
+        return mapOf("id" to id, "name" to name, "path" to target.absolutePath, "sourceUri" to uri.toString())
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

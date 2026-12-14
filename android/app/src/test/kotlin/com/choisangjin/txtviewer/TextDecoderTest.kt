@@ -5,7 +5,28 @@ import org.junit.Test
 import java.nio.charset.Charset
 
 class TextDecoderTest {
-    private fun read(bytes: ByteArray, limit: Int = 1000) = bytes.inputStream().use { TextDecoder.read(it, limit) }
+    private fun read(bytes: ByteArray, limit: Int = 1000) : String {
+        val file = java.io.File.createTempFile("goyo", ".txt")
+        try {
+            TextDecoder.convert({ bytes.inputStream() }, file, maxBytes = limit.toLong())
+            return file.readText()
+        } finally { file.delete() }
+    }
+    @Test fun splitLineEndingAcrossChunks() {
+        val part = "a".repeat(16383)
+        assertEquals(part + "\n한글", read((part + "\r\n한글").toByteArray(), 20000))
+    }
+    @Test fun largeFileAtLimitAndOver() {
+        val file = java.io.File.createTempFile("limit", ".txt")
+        try {
+            val bytes = ByteArray(50 * 1024 * 1024) { 65 }
+            TextDecoder.convert({ bytes.inputStream() }, file)
+            assertEquals(bytes.size.toLong(), file.length())
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                TextDecoder.convert({ java.io.SequenceInputStream(bytes.inputStream(), byteArrayOf(65).inputStream()) }, file)
+            }
+        } finally { file.delete() }
+    }
     @Test fun utf8AndLineEndings() {
         assertEquals("한글 English 📖\n다음\n끝", read("\uFEFF한글 English 📖\r\n다음\r끝".toByteArray()))
     }

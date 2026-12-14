@@ -45,6 +45,9 @@ class ReadingSettings {
     return (page: Color(choice.background!), ink: Color(choice.foreground!));
   }
 
+  String taps = '상하';
+  double zone = .3, brightness = -1;
+  bool awake = false, scroll = false;
   bool volumeTurns = true;
   Map<String, dynamic> toJson() => {
     'font': font,
@@ -55,6 +58,11 @@ class ReadingSettings {
     'customPage': custom.page.toARGB32(),
     'customInk': custom.ink.toARGB32(),
     'volumeTurns': volumeTurns,
+    'taps': taps,
+    'zone': zone,
+    'brightness': brightness,
+    'awake': awake,
+    'scroll': scroll,
   };
   ReadingSettings();
   ReadingSettings.fromJson(Map<String, dynamic> json) {
@@ -66,6 +74,11 @@ class ReadingSettings {
       );
       if (contrastRatio(pair) >= 4.5) custom = pair;
     }
+    if (['상하', '오른손', '왼손'].contains(json['taps'])) taps = json['taps'];
+    zone = ((json['zone'] as num?) ?? .3).clamp(.2, .45).toDouble();
+    brightness = ((json['brightness'] as num?) ?? -1).clamp(-1, 1).toDouble();
+    awake = json['awake'] == true;
+    scroll = json['scroll'] == true;
     volumeTurns = json['volumeTurns'] != false;
     if (['RIDIBatang', 'MaruBuri', 'GowunDodum'].contains(json['font'])) {
       font = json['font'] as String;
@@ -99,6 +112,9 @@ class Book {
   int offset;
   // Page shown when the book was last read; null until the reader has counted it.
   int? page, pages;
+  bool favorite = false, finished = false;
+  String? lastRead;
+  final marks = <int, String>{};
   bool hidden;
   Book(
     this.id,
@@ -115,6 +131,10 @@ class Book {
     'pages': pages,
     'sourceUri': sourceUri,
     'hidden': hidden,
+    'favorite': favorite,
+    'finished': finished,
+    'lastRead': lastRead,
+    'marks': marks.map((k, v) => MapEntry(k.toString(), v)),
   };
   Book.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -123,7 +143,15 @@ class Book {
       hidden = json['hidden'] as bool? ?? false,
       page = json['page'] as int?,
       pages = json['pages'] as int?,
-      offset = (json['offset'] as int? ?? 0).clamp(0, 1 << 31);
+      offset = (json['offset'] as int? ?? 0).clamp(0, 1 << 31) {
+    favorite = json['favorite'] == true;
+    finished = json['finished'] == true;
+    lastRead = json['lastRead'] as String?;
+    for (final e in (json['marks'] as Map? ?? {}).entries) {
+      final k = int.tryParse(e.key.toString());
+      if (k != null && k >= 0 && e.value is String) marks[k] = e.value;
+    }
+  }
 }
 
 class LibraryModel extends ChangeNotifier {
@@ -159,9 +187,35 @@ class LibraryModel extends ChangeNotifier {
   String? persistenceError;
   LibraryModel(this.platform);
   Future<void> load() async {
-    final raw = await platform.loadState();
-    if (raw == null) return;
-    final json = jsonDecode(raw) as Map<String, dynamic>;
+    try {
+      final raw = await platform.loadState();
+      if (raw == null) return;
+      _restore(raw);
+    } catch (_) {
+      final previous = await platform.backupState();
+      if (previous == null) rethrow;
+      _restore(previous);
+      await save();
+    }
+  }
+
+  void _restore(String raw) {
+    final copy = LibraryModel(platform);
+    copy._decode(jsonDecode(raw) as Map<String, dynamic>);
+    settings = copy.settings;
+    savedSettings = copy.savedSettings;
+    books
+      ..clear()
+      ..addAll(copy.books);
+    folders
+      ..clear()
+      ..addAll(copy.folders);
+    folderLocations
+      ..clear()
+      ..addAll(copy.folderLocations);
+  }
+
+  void _decode(Map<String, dynamic> json) {
     settings = ReadingSettings.fromJson(
       json['settings'] as Map<String, dynamic>,
     );
@@ -198,13 +252,62 @@ class LibraryModel extends ChangeNotifier {
       'folders': folders.map((folder) => folder.toJson()).toList(),
       'books': books.map((b) => b.toJson()).toList(),
     });
-    _writes = _writes.then((_) => platform.saveState(raw)).catchError((
-      Object error,
-    ) {
-      persistenceError = '읽기 기록을 저장하지 못했습니다: $error';
-      notifyListeners();
+    _writes = _writes.then((_) async {
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          await platform.saveState(raw);
+          if (persistenceError != null) {
+            persistenceError = null;
+            notifyListeners();
+          }
+          return;
+        } catch (error) {
+          if (attempt == 2) {
+            persistenceError = '읽기 기록을 저장하지 못했습니다: $error';
+            notifyListeners();
+          } else {
+            await Future<void>.delayed(
+              Duration(milliseconds: 150 * (attempt + 1)),
+            );
+          }
+        }
+      }
     });
     return _writes;
+  }
+
+  String exportRecords() => jsonEncode({
+    'format': 'goyo-1',
+    'settings': settings.toJson(),
+    'savedSettings': savedSettings?.toJson(),
+    'books': [for (final b in books) b.toJson()..remove('sourceUri')],
+  });
+  int importRecords(String raw) {
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    if (data['format'] != 'goyo-1') throw const FormatException();
+    final incoming = LibraryModel(platform).._decode(data);
+    final byId = {for (final b in incoming.books) b.id: b};
+    var count = 0;
+    for (final book in books) {
+      final b = byId[book.id];
+      if (b == null) continue;
+      book
+        ..offset = b.offset
+        ..page = null
+        ..pages = null
+        ..favorite = b.favorite
+        ..finished = b.finished
+        ..hidden = b.hidden
+        ..lastRead = b.lastRead;
+      book.marks
+        ..clear()
+        ..addAll(b.marks);
+      count++;
+    }
+    settings = incoming.settings;
+    savedSettings = incoming.savedSettings;
+    changed();
+    return count;
   }
 
   Book acceptImport(Map<String, dynamic> imported) {
@@ -224,6 +327,7 @@ class LibraryModel extends ChangeNotifier {
   Iterable<Book> get recentBooks => books.where((book) => !book.hidden);
 
   void markOpened(Book book) {
+    book.lastRead = DateTime.now().toIso8601String().split('T').first;
     book.hidden = false;
     books.remove(book);
     books.insert(0, book);

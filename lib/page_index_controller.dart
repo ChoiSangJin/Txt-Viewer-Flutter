@@ -51,7 +51,7 @@ class PageIndexController {
   Future<void> flush() {
     final token = _token;
     final count = session.indexedPages;
-    if (token == null || count <= _saved || count > 200000) return _writes;
+    if (token == null || count <= _saved || count > 500000) return _writes;
     final ends = session.pageEnds;
     _saved = count;
     _writes = _writes.then((_) async {
