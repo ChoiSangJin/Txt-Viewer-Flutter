@@ -3,12 +3,48 @@ import 'package:flutter/material.dart';
 import 'platform.dart';
 import 'folder_models.dart';
 
-enum ReaderTheme { system, light, sepia, dark, green, black }
+enum ReaderTheme {
+  system('시스템'),
+  light('아이보리', 0xfff8f4ea, 0xff333333),
+  sepia('세피아', 0xfff1e7d0, 0xff3e2f23),
+  dark('차콜', 0xff1e1e1e, 0xffd8d3c8),
+  green('다크 그린', 0xff1b2a22, 0xffcfdccb),
+  black('AMOLED 블랙', 0xff000000, 0xffd0d0d0),
+  sage('세이지', 0xffe3ebdd, 0xff303a2f),
+  midnight('미드나잇', 0xff17212d, 0xffc4cdd8),
+  paper('페이퍼', 0xfff2f2f0, 0xff292929),
+  custom('사용자 지정');
+
+  final String label;
+  final int? background, foreground;
+  const ReaderTheme(this.label, [this.background, this.foreground]);
+}
+
+typedef ReadingColors = ({Color page, Color ink});
+
+double contrastRatio(ReadingColors colors) {
+  final a = colors.page.computeLuminance() + .05;
+  final b = colors.ink.computeLuminance() + .05;
+  return a > b ? a / b : b / a;
+}
 
 class ReadingSettings {
   String font = 'RIDIBatang';
   double fontSize = 20, lineHeight = 1.7, paragraphSpace = 12;
   ReaderTheme theme = ReaderTheme.system;
+  ReadingColors custom = (
+    page: const Color(0xfff8f4ea),
+    ink: const Color(0xff333333),
+  );
+  ReadingColors colors(ReaderTheme choice, Brightness brightness) {
+    if (choice == ReaderTheme.custom) return custom;
+    if (choice == ReaderTheme.system)
+      choice = brightness == Brightness.dark
+          ? ReaderTheme.dark
+          : ReaderTheme.light;
+    return (page: Color(choice.background!), ink: Color(choice.foreground!));
+  }
+
   bool volumeTurns = true;
   Map<String, dynamic> toJson() => {
     'font': font,
@@ -16,10 +52,20 @@ class ReadingSettings {
     'height': lineHeight,
     'paragraph': paragraphSpace,
     'theme': theme.name,
+    'customPage': custom.page.toARGB32(),
+    'customInk': custom.ink.toARGB32(),
     'volumeTurns': volumeTurns,
   };
   ReadingSettings();
   ReadingSettings.fromJson(Map<String, dynamic> json) {
+    final page = json['customPage'], ink = json['customInk'];
+    if (page is int && ink is int) {
+      final pair = (
+        page: Color(page | 0xff000000),
+        ink: Color(ink | 0xff000000),
+      );
+      if (contrastRatio(pair) >= 4.5) custom = pair;
+    }
     volumeTurns = json['volumeTurns'] != false;
     if (['RIDIBatang', 'MaruBuri', 'GowunDodum'].contains(json['font'])) {
       font = json['font'] as String;

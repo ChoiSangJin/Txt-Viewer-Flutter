@@ -96,20 +96,30 @@ Future<bool?> showReadingSettings(
                     spacing: 8,
                     children: [
                       for (final theme in ReaderTheme.values)
-                        ChoiceChip(
-                          label: Text(switch (theme) {
-                            ReaderTheme.system => '시스템',
-                            ReaderTheme.light => '아이보리',
-                            ReaderTheme.sepia => '세피아',
-                            ReaderTheme.dark => '차콜',
-                            ReaderTheme.green => '다크 그린',
-                            ReaderTheme.black => 'AMOLED 블랙',
-                          }),
-                          selected: settings.theme == theme,
-                          onSelected: (_) =>
-                              change(() => settings.theme = theme),
+                        _ThemeChip(
+                          theme: theme,
+                          settings: settings,
+                          onTap: () => change(() => settings.theme = theme),
                         ),
                     ],
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.palette_outlined),
+                      label: const Text('사용자 색상 편집'),
+                      onPressed: () async {
+                        final result = await showDialog<ReadingColors>(
+                          context: context,
+                          builder: (_) => _ColorEditor(settings.custom),
+                        );
+                        if (result != null && context.mounted)
+                          change(() {
+                            settings.custom = result;
+                            settings.theme = ReaderTheme.custom;
+                          });
+                      },
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Wrap(
@@ -155,3 +165,112 @@ Future<bool?> showReadingSettings(
     },
   ),
 );
+
+class _ThemeChip extends StatelessWidget {
+  final ReaderTheme theme;
+  final ReadingSettings settings;
+  final VoidCallback onTap;
+  const _ThemeChip({
+    required this.theme,
+    required this.settings,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final colors = settings.colors(
+      theme,
+      MediaQuery.platformBrightnessOf(context),
+    );
+    final selected = settings.theme == theme;
+    final scheme = Theme.of(context).colorScheme;
+    return ChoiceChip(
+      selected: selected,
+      onSelected: (_) => onTap(),
+      label: Text(theme.label),
+      labelStyle: TextStyle(color: colors.ink),
+      color: WidgetStatePropertyAll(colors.page),
+      checkmarkColor: colors.ink,
+      side: BorderSide(
+        color: selected ? scheme.primary : scheme.outline,
+        width: selected ? 2 : 1,
+      ),
+    );
+  }
+}
+
+class _ColorEditor extends StatefulWidget {
+  final ReadingColors initial;
+  const _ColorEditor(this.initial);
+  @override
+  State<_ColorEditor> createState() => _ColorEditorState();
+}
+
+class _ColorEditorState extends State<_ColorEditor> {
+  late Color? page = widget.initial.page, ink = widget.initial.ink;
+  Widget field(String label, Color initial, ValueChanged<Color?> update) {
+    return TextFormField(
+      initialValue: initial
+          .toARGB32()
+          .toRadixString(16)
+          .substring(2)
+          .toUpperCase(),
+      decoration: InputDecoration(labelText: label, hintText: '예: F8F4EA'),
+      autocorrect: false,
+      enableSuggestions: false,
+      onChanged: (value) {
+        final hex = value.trim().replaceFirst(RegExp(r'^#'), '');
+        setState(
+          () => update(
+            RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex)
+                ? Color(0xff000000 | int.parse(hex, radix: 16))
+                : null,
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pair = page == null || ink == null ? null : (page: page!, ink: ink!);
+    final ratio = pair == null ? 0.0 : contrastRatio(pair);
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('사용자 색상 편집'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          field('배경색', widget.initial.page, (c) => page = c),
+          field('글자색', widget.initial.ink, (c) => ink = c),
+          const SizedBox(height: 16),
+          if (pair != null)
+            Container(
+              color: pair.page,
+              padding: const EdgeInsets.all(16),
+              child: Text('고요한 밤, 책을 펼쳤다.', style: TextStyle(color: pair.ink)),
+            ),
+          const SizedBox(height: 8),
+          Text(
+            pair == null
+                ? '색상은 6자리 HEX로 입력하세요.'
+                : '명암비 ${ratio.toStringAsFixed(2)}:1 · 4.5:1 이상 필요',
+            style: TextStyle(
+              color: ratio < 4.5 ? Theme.of(context).colorScheme.error : null,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: ratio < 4.5 ? null : () => Navigator.pop(context, pair),
+          child: const Text('적용'),
+        ),
+      ],
+    );
+  }
+}

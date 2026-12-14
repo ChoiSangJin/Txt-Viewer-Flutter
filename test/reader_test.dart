@@ -31,6 +31,69 @@ class FakePlatform extends ReaderPlatform {
 }
 
 void main() {
+  test('all preset inks and UI outlines meet minimum contrast', () {
+    final settings = ReadingSettings();
+    for (final theme in ReaderTheme.values) {
+      for (final brightness in Brightness.values) {
+        final pair = settings.colors(theme, brightness);
+        expect(contrastRatio(pair), greaterThanOrEqualTo(7));
+        final ui = paperTheme(
+          pair.page,
+          pair.page.computeLuminance() < pair.ink.computeLuminance(),
+          settings.font,
+        ).colorScheme;
+        expect(
+          contrastRatio((page: pair.page, ink: ui.outline)),
+          greaterThanOrEqualTo(3),
+        );
+        expect(
+          contrastRatio((page: pair.page, ink: ui.onSurfaceVariant)),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+    }
+  });
+  testWidgets('custom colors validate, preview and survive restart', (
+    tester,
+  ) async {
+    final platform = FakePlatform();
+    final model = LibraryModel(platform);
+    await tester.pumpWidget(ReaderApp(model: model));
+    await tester.tap(find.byTooltip('목록에서 읽기 설정'));
+    await tester.pumpAndSettle();
+    for (final label in ['세이지', '미드나잇', '페이퍼']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    final edit = find.text('사용자 색상 편집');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    for (final hex in ['ZZZ', '#333333']) {
+      await tester.enterText(fields.first, hex);
+      await tester.pump();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+    }
+    await tester.enterText(fields.first, '#112233');
+    await tester.enterText(fields.last, 'FFFFFF');
+    await tester.pumpAndSettle();
+    expect(find.text('고요한 밤, 책을 펼쳤다.'), findsOneWidget);
+    await tester.tap(find.text('적용'));
+    await tester.pumpAndSettle();
+    final restored = LibraryModel(platform);
+    await restored.load();
+    expect(restored.settings.theme, ReaderTheme.custom);
+    expect(restored.settings.custom, (
+      page: const Color(0xff112233),
+      ink: Colors.white,
+    ));
+  });
   testWidgets('library settings apply and persist without opening a book', (
     tester,
   ) async {

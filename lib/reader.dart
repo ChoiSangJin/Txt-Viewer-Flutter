@@ -222,132 +222,163 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    resizeToAvoidBottomInset: false,
-    body: SafeArea(
-      maintainBottomViewPadding: true,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final size = Size(
-            (constraints.maxWidth - 48).clamp(1, double.infinity).toDouble(),
-            (constraints.maxHeight - 84).clamp(1, double.infinity).toDouble(),
-          );
-          final key =
-              '${size.width}/${size.height}/${settings.font}/${settings.fontSize}/${settings.lineHeight}/${settings.paragraphSpace}';
-          // IME/status/navigation bar changes must not dispose the session
-          // being used by a modal jump. Apply its source offset first, then
-          // reflow to the latest viewport after the dialog has closed.
-          if (key != layoutKey && !pageJumpOpen) {
-            layoutKey = key;
-            pageIndex?.close();
-            pageIndex = null;
-            session?.dispose();
-            session = null;
-            paginating = true;
-            final token = ++generation;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && token == generation) paginate(size, token);
-            });
-          }
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: (event) {
-              final midpoint = constraints.maxHeight / 2;
-              turn(event.localPosition.dy < midpoint ? -1 : 1);
-            },
-            onHorizontalDragStart: (_) => dragDistance = 0,
-            onHorizontalDragUpdate: (event) => dragDistance += event.delta.dx,
-            onHorizontalDragEnd: (event) {
-              final speed = event.primaryVelocity ?? 0;
-              if (dragDistance.abs() > 40 || speed.abs() > 100) {
-                final motion = dragDistance.abs() > 40 ? dragDistance : speed;
-                turn(motion < 0 ? 1 : -1);
+  Widget build(BuildContext context) {
+    final colors = settings.colors(
+      settings.theme,
+      MediaQuery.platformBrightnessOf(context),
+    );
+    return Theme(
+      data: Theme.of(context).copyWith(
+        iconTheme: IconThemeData(color: colors.ink),
+        colorScheme: Theme.of(context).colorScheme.copyWith(
+          onSurface: colors.ink,
+          onSurfaceVariant:
+              contrastRatio((
+                    page: colors.page,
+                    ink: Color.lerp(colors.page, colors.ink, .75)!,
+                  )) >=
+                  4.5
+              ? Color.lerp(colors.page, colors.ink, .75)
+              : colors.ink,
+          surface: colors.page,
+        ),
+      ),
+      child: Scaffold(
+        backgroundColor: colors.page,
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          maintainBottomViewPadding: true,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final size = Size(
+                (constraints.maxWidth - 48)
+                    .clamp(1, double.infinity)
+                    .toDouble(),
+                (constraints.maxHeight - 84)
+                    .clamp(1, double.infinity)
+                    .toDouble(),
+              );
+              final key =
+                  '${size.width}/${size.height}/${settings.font}/${settings.fontSize}/${settings.lineHeight}/${settings.paragraphSpace}';
+              // IME/status/navigation bar changes must not dispose the session
+              // being used by a modal jump. Apply its source offset first, then
+              // reflow to the latest viewport after the dialog has closed.
+              if (key != layoutKey && !pageJumpOpen) {
+                layoutKey = key;
+                pageIndex?.close();
+                pageIndex = null;
+                session?.dispose();
+                session = null;
+                paginating = true;
+                final token = ++generation;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && token == generation) paginate(size, token);
+                });
               }
-            },
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: paginating
-                        ? const Center(child: CircularProgressIndicator())
-                        : Align(
-                            alignment: Alignment.topLeft,
-                            child: Semantics(
-                              label: widget.text.substring(
-                                session!.range.start,
-                                session!.range.end,
-                              ),
-                              textDirection: TextDirection.ltr,
-                              child: CustomPaint(
-                                size: session!.size,
-                                painter: LinePagePainter(
-                                  session!.lineLayout,
-                                  session!.range.layout!,
-                                  DefaultTextStyle.of(context).style.color ??
-                                      Colors.black,
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (event) {
+                  final midpoint = constraints.maxHeight / 2;
+                  turn(event.localPosition.dy < midpoint ? -1 : 1);
+                },
+                onHorizontalDragStart: (_) => dragDistance = 0,
+                onHorizontalDragUpdate: (event) =>
+                    dragDistance += event.delta.dx,
+                onHorizontalDragEnd: (event) {
+                  final speed = event.primaryVelocity ?? 0;
+                  if (dragDistance.abs() > 40 || speed.abs() > 100) {
+                    final motion = dragDistance.abs() > 40
+                        ? dragDistance
+                        : speed;
+                    turn(motion < 0 ? 1 : -1);
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: paginating
+                            ? const Center(child: CircularProgressIndicator())
+                            : Align(
+                                alignment: Alignment.topLeft,
+                                child: Semantics(
+                                  label: widget.text.substring(
+                                    session!.range.start,
+                                    session!.range.end,
+                                  ),
+                                  textDirection: TextDirection.ltr,
+                                  child: CustomPaint(
+                                    size: session!.size,
+                                    painter: LinePagePainter(
+                                      session!.lineLayout,
+                                      session!.range.layout!,
+                                      colors.ink,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 40,
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge([session]),
-                      builder: (context, _) => Row(
-                        children: [
-                          IconButton(
-                            tooltip: '이전 페이지',
-                            onPressed:
-                                !paginating && session?.canPrevious == true
-                                ? () => turn(-1)
-                                : null,
-                            icon: const Icon(Icons.chevron_left),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          Expanded(
-                            child: paginating
-                                ? const Text(
-                                    '페이지 구성 중…',
-                                    textAlign: TextAlign.center,
-                                  )
-                                : PageCountSummary(
-                                    session: session!,
-                                    compact: true,
-                                  ),
-                          ),
-                          IconButton(
-                            tooltip: '페이지 이동',
-                            onPressed: paginating ? null : showPageJump,
-                            icon: const Icon(Icons.find_in_page_outlined),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          IconButton(
-                            tooltip: '읽기 설정',
-                            onPressed: showSettings,
-                            icon: const Icon(Icons.tune),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          IconButton(
-                            tooltip: '다음 페이지',
-                            onPressed: !paginating && session?.canNext == true
-                                ? () => turn(1)
-                                : null,
-                            icon: const Icon(Icons.chevron_right),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
                       ),
-                    ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 40,
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([session]),
+                          builder: (context, _) => Row(
+                            children: [
+                              IconButton(
+                                tooltip: '이전 페이지',
+                                onPressed:
+                                    !paginating && session?.canPrevious == true
+                                    ? () => turn(-1)
+                                    : null,
+                                icon: const Icon(Icons.chevron_left),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              Expanded(
+                                child: paginating
+                                    ? const Text(
+                                        '페이지 구성 중…',
+                                        textAlign: TextAlign.center,
+                                      )
+                                    : PageCountSummary(
+                                        session: session!,
+                                        compact: true,
+                                      ),
+                              ),
+                              IconButton(
+                                tooltip: '페이지 이동',
+                                onPressed: paginating ? null : showPageJump,
+                                icon: const Icon(Icons.find_in_page_outlined),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              IconButton(
+                                tooltip: '읽기 설정',
+                                onPressed: showSettings,
+                                icon: const Icon(Icons.tune),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              IconButton(
+                                tooltip: '다음 페이지',
+                                onPressed:
+                                    !paginating && session?.canNext == true
+                                    ? () => turn(1)
+                                    : null,
+                                icon: const Icon(Icons.chevron_right),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-          );
-        },
+                ),
+              );
+            },
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

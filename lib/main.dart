@@ -40,64 +40,86 @@ class ReaderApp extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
     builder: (context, _) {
-      ThemeData theme(Color page, Color ink) =>
-          paperTheme(page, ink, model.settings.font);
+      final settings = model.settings;
+      final system = settings.theme == ReaderTheme.system;
+      final chosen = settings.colors(settings.theme, Brightness.light);
+      final dark =
+          chosen.page.computeLuminance() < chosen.ink.computeLuminance();
       return MaterialApp(
         title: '고요 · TXT 리더',
         debugShowCheckedModeBanner: false,
-        themeMode: switch (model.settings.theme) {
-          ReaderTheme.system => ThemeMode.system,
-          ReaderTheme.light || ReaderTheme.sepia => ThemeMode.light,
-          _ => ThemeMode.dark,
-        },
-        theme: model.settings.theme == ReaderTheme.sepia
-            // Pale sepia with dark brown ink.
-            ? theme(const Color(0xFFF1E7D0), const Color(0xFF3E2F23))
-            // Warm ivory with charcoal ink.
-            : theme(const Color(0xFFF8F4EA), const Color(0xFF333333)),
-        darkTheme: switch (model.settings.theme) {
-          // Forest green keeps night reading free of halation.
-          ReaderTheme.green => theme(
-            const Color(0xFF1B2A22),
-            const Color(0xFFCFDCCB),
-          ),
-          ReaderTheme.black => theme(Colors.black, const Color(0xFFD0D0D0)),
-          // Charcoal with soft ivory ink.
-          _ => theme(const Color(0xFF1E1E1E), const Color(0xFFD8D3C8)),
-        },
+        themeMode: system
+            ? ThemeMode.system
+            : dark
+            ? ThemeMode.dark
+            : ThemeMode.light,
+        theme: paperTheme(
+          settings.theme == ReaderTheme.custom || dark
+              ? const Color(0xfff8f4ea)
+              : chosen.page,
+          false,
+          settings.font,
+        ),
+        darkTheme: paperTheme(
+          settings.theme == ReaderTheme.custom || !dark
+              ? const Color(0xff1e1e1e)
+              : chosen.page,
+          true,
+          settings.font,
+        ),
         home: LibraryScreen(model: model, startupError: startupError),
       );
     },
   );
 }
 
-/// A quiet two-colour theme: every surface and accent is a blend of the page
-/// colour and the ink colour, so nothing competes with the text.
-ThemeData paperTheme(Color page, Color ink, String font) {
-  Color tone(double amount) => Color.lerp(page, ink, amount)!;
-  final brightness = ThemeData.estimateBrightnessForColor(page);
+ThemeData paperTheme(Color page, bool dark, String font) {
+  final primary = dark ? const Color(0xffa3c9ac) : const Color(0xff466553);
+  final ink = dark ? const Color(0xffd8d3c8) : const Color(0xff2d302d);
+  final card = dark ? const Color(0xff292d2a) : const Color(0xfffffcf5);
+  final selected = dark ? const Color(0xff34483b) : const Color(0xffdde8df);
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: primary,
+        brightness: dark ? Brightness.dark : Brightness.light,
+      ).copyWith(
+        primary: primary,
+        onPrimary: dark ? const Color(0xff17251c) : Colors.white,
+        surface: page,
+        onSurface: ink,
+        surfaceContainerLow: card,
+        surfaceContainer: card,
+        surfaceContainerHigh: card,
+        onSurfaceVariant: dark
+            ? const Color(0xffabafa9)
+            : const Color(0xff60655f),
+        secondaryContainer: selected,
+        onSecondaryContainer: primary,
+        outline: dark ? const Color(0xff909990) : const Color(0xff777e76),
+        error: dark ? const Color(0xffffb4ab) : const Color(0xffad403b),
+      );
   return ThemeData(
-    colorScheme: ColorScheme.fromSeed(seedColor: ink, brightness: brightness)
-        .copyWith(
-          surface: page,
-          onSurface: ink,
-          onSurfaceVariant: tone(.75),
-          surfaceContainerLowest: page,
-          surfaceContainerLow: tone(.03),
-          surfaceContainer: tone(.05),
-          surfaceContainerHigh: tone(.08),
-          surfaceContainerHighest: tone(.11),
-          primary: tone(.85),
-          onPrimary: page,
-          primaryContainer: tone(.14),
-          onPrimaryContainer: ink,
-          secondaryContainer: tone(.11),
-          onSecondaryContainer: ink,
-          outline: tone(.5),
-          outlineVariant: tone(.18),
-        ),
+    colorScheme: scheme,
     scaffoldBackgroundColor: page,
     fontFamily: font,
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: primary,
+      foregroundColor: scheme.onPrimary,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      indicatorColor: selected,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? primary
+              : scheme.onSurfaceVariant,
+        ),
+      ),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: primary,
+      thumbColor: primary,
+    ),
     useMaterial3: true,
   );
 }
@@ -258,7 +280,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onPressed: () => showLicensePage(
               context: context,
               applicationName: '고요 · TXT 리더',
-              applicationVersion: '1.4.10',
+              applicationVersion: '1.5.0',
             ),
           ),
         ],
@@ -311,6 +333,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 controller: search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Color.lerp(
+                    Theme.of(context).colorScheme.surface,
+                    Theme.of(context).colorScheme.onSurface,
+                    .05,
+                  ),
                   labelText: tab == 0 ? '최근 이력에서 책 제목 검색' : '즐겨찾기 폴더 검색',
                   prefixIcon: const Icon(Icons.search),
                   border: const OutlineInputBorder(),
@@ -371,32 +399,68 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           : ListView.separated(
                               padding: const EdgeInsets.only(bottom: 88),
                               itemCount: books.length,
-                              separatorBuilder: (_, index) => const Divider(),
+                              separatorBuilder: (_, index) =>
+                                  const SizedBox(height: 8),
                               itemBuilder: (context, index) {
                                 final book = books[index];
-                                return ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  leading: const Icon(Icons.menu_book_outlined),
-                                  title: Text(book.name),
-                                  subtitle: Text(
-                                    book.page != null
-                                        ? (book.pages != null
-                                              ? '${book.page}쪽 / ${book.pages}쪽'
-                                              : '${book.page}쪽')
-                                        : book.offset > 0
-                                        ? '읽던 곳부터 계속 읽기'
-                                        : '새로운 이야기',
-                                  ),
-                                  trailing: IconButton(
-                                    tooltip: '이력에서 지우기',
-                                    icon: const Icon(Icons.close),
-                                    onPressed: blocked
+                                return Card.filled(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerLow,
+                                  clipBehavior: Clip.antiAlias,
+                                  child: ListTile(
+                                    contentPadding:
+                                        const EdgeInsetsDirectional.only(
+                                          start: 14,
+                                          end: 4,
+                                        ),
+                                    iconColor: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    leading: const Icon(
+                                      Icons.menu_book_outlined,
+                                    ),
+                                    title: Text(book.name),
+                                    subtitle: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          book.page != null
+                                              ? (book.pages != null
+                                                    ? '${book.page}쪽 / ${book.pages}쪽'
+                                                    : '${book.page}쪽')
+                                              : book.offset > 0
+                                              ? '읽던 곳부터 계속 읽기'
+                                              : '새로운 이야기',
+                                        ),
+                                        if (book.page != null &&
+                                            (book.pages ?? 0) > 0)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 6,
+                                            ),
+                                            child: LinearProgressIndicator(
+                                              semanticsLabel: '읽기 진행률',
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              value: (book.page! / book.pages!)
+                                                  .clamp(0.0, 1.0),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    trailing: IconButton(
+                                      tooltip: '이력에서 지우기',
+                                      icon: const Icon(Icons.close),
+                                      onPressed: blocked
+                                          ? null
+                                          : () => hideBook(book),
+                                    ),
+                                    onTap: blocked
                                         ? null
-                                        : () => hideBook(book),
+                                        : () => open(book: book),
                                   ),
-                                  onTap: blocked
-                                      ? null
-                                      : () => open(book: book),
                                 );
                               },
                             )
@@ -425,28 +489,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         itemCount: folders.length,
                         itemBuilder: (context, index) {
                           final folder = folders[index];
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.folder_special_outlined),
-                            title: Text(folder.name),
-                            subtitle: const Text('폴더 열기 · TXT 파일 검색'),
-                            trailing: IconButton(
-                              tooltip: '즐겨찾기 해제',
-                              icon: const Icon(Icons.star),
-                              onPressed: blocked
+                          return Card.filled(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLow,
+                            clipBehavior: Clip.antiAlias,
+                            child: ListTile(
+                              contentPadding: const EdgeInsetsDirectional.only(
+                                start: 14,
+                                end: 4,
+                              ),
+                              iconColor: Theme.of(context).colorScheme.primary,
+                              leading: const Icon(
+                                Icons.folder_special_outlined,
+                              ),
+                              title: Text(folder.name),
+                              subtitle: const Text('폴더 열기 · TXT 파일 검색'),
+                              trailing: IconButton(
+                                tooltip: '즐겨찾기 해제',
+                                color:
+                                    Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? const Color(0xffe9c879)
+                                    : const Color(0xff916919),
+                                icon: const Icon(Icons.star),
+                                onPressed: blocked
+                                    ? null
+                                    : () => removeFolder(folder),
+                              ),
+                              onTap: blocked
                                   ? null
-                                  : () => removeFolder(folder),
-                            ),
-                            onTap: blocked
-                                ? null
-                                : () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => FolderScreen(
-                                        model: widget.model,
-                                        folder: folder,
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => FolderScreen(
+                                          model: widget.model,
+                                          folder: folder,
+                                        ),
                                       ),
                                     ),
-                                  ),
+                            ),
                           );
                         },
                       ),
