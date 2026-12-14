@@ -45,13 +45,17 @@ class _FolderScreenState extends State<FolderScreen> {
     super.dispose();
   }
 
-  Future<void> refresh() async {
+  int factor = 1;
+  Future<void> refresh({bool expand = false}) async {
+    factor = expand ? factor + 1 : 1;
     debounce?.cancel();
     final token = ++generation;
     final tree = widget.folder.uri;
     final parent = trail.isEmpty ? null : trail.last.uri;
     final query = search.text.trim();
-    final cached = query.isEmpty
+    final cached = expand
+        ? listing
+        : query.isEmpty
         ? widget.model.cachedFolderListing(tree, parent)
         : null;
     setState(() {
@@ -61,13 +65,21 @@ class _FolderScreenState extends State<FolderScreen> {
       error = null;
     });
     try {
-      final result = await widget.model.platform.listFolder(
-        tree,
-        parentUri: parent,
-        query: query,
-      );
+      final result = expand
+          ? await widget.model.platform.listExpanded(
+              tree,
+              parent,
+              query,
+              factor,
+            )
+          : await widget.model.platform.listFolder(
+              tree,
+              parentUri: parent,
+              query: query,
+            );
       if (!mounted || token != generation) return;
-      if (query.isEmpty) widget.model.cacheFolderListing(tree, parent, result);
+      if (!expand && query.isEmpty)
+        widget.model.cacheFolderListing(tree, parent, result);
       setState(() {
         listing = result;
         hasListing = true;
@@ -355,10 +367,17 @@ class _FolderScreenState extends State<FolderScreen> {
                   ),
                 ),
               if (hasListing && error == null && listing.truncated)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('파일이 많아 일부 결과만 표시합니다. 하위 폴더를 열거나 검색어를 구체화해 주세요.'),
-                ),
+                factor < 5
+                    ? TextButton(
+                        onPressed: loading ? null : () => refresh(expand: true),
+                        child: const Text('일부 결과 표시 중 · 더 불러오기'),
+                      )
+                    : const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          '파일이 많아 일부 결과만 표시합니다. 하위 폴더를 열거나 검색어를 구체화해 주세요.',
+                        ),
+                      ),
               Expanded(
                 child: loading && !hasListing
                     ? const SizedBox.expand()

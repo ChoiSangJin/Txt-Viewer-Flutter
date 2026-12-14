@@ -167,7 +167,7 @@ class PageSession extends ChangeNotifier {
 
   /// A validated canonical prefix can be resumed without measuring it again.
   bool restorePagePrefix(List<int> values) {
-    if (_closed || values.isEmpty || values.length > 200000) return false;
+    if (_closed || values.isEmpty || values.length > 500000) return false;
     var previous = 0;
     for (final end in values) {
       if (end < 0 ||

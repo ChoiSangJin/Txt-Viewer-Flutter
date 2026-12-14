@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'model.dart';
+import 'reading_tools.dart';
+import 'scroll_reader.dart';
 import 'pagination.dart';
 import 'platform.dart';
 import 'page_jump_dialog.dart';
@@ -36,6 +38,50 @@ class _ReaderScreenState extends State<ReaderScreen>
   PageSession? session;
   PageIndexController? pageIndex;
   int generation = 0;
+  int scrollEpoch = 0;
+  int? previousOffset;
+  void syncDisplay() => unawaited(
+    widget.model.platform.display(settings.brightness, settings.awake),
+  );
+  Future<void> tools() async {
+    if (paginating || menuOpen) return;
+    menuOpen = true;
+    int? result;
+    try {
+      result = await showModalBottomSheet<int>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => ReadingTools(
+          text: widget.text,
+          book: widget.book,
+          previous: previousOffset,
+          save: () {
+            widget.model.save();
+            setState(() {});
+          },
+        ),
+      );
+    } finally {
+      menuOpen = false;
+    }
+    if (!mounted || result == null) return;
+    previousOffset = widget.book.offset;
+    widget.book.offset = result.clamp(0, widget.text.length);
+    session?.seekOffset(widget.book.offset);
+    recordPage();
+    setState(() => scrollEpoch++);
+    unawaited(widget.model.save());
+  }
+
+  void scrolled(int offset) {
+    if (!mounted || session == null || menuOpen || !settings.scroll) return;
+    session!.seekOffset(offset);
+    widget.book.offset = offset;
+    recordPage();
+    setState(() {});
+    unawaited(widget.model.save());
+  }
+
   bool paginating = true, menuOpen = false, pageJumpOpen = false;
   String? layoutKey;
   double dragDistance = 0;
@@ -45,6 +91,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   @override
   void initState() {
     super.initState();
+    syncDisplay();
     WidgetsBinding.instance.addObserver(this);
     widget.model.platform.setReading(settings.volumeTurns);
     ReaderPlatform.channel.setMethodCallHandler((call) async {
@@ -72,6 +119,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     WidgetsBinding.instance.removeObserver(this);
     ReaderPlatform.channel.setMethodCallHandler(null);
     widget.model.platform.setReading(false);
+    unawaited(widget.model.platform.display(-1, false));
     super.dispose();
   }
 
@@ -157,7 +205,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         !session!.move(direction)) {
       return;
     }
-    setState(() {});
+    setState(() => scrollEpoch++);
     widget.book.offset = session!.range.start;
     recordPage();
     unawaited(widget.model.save());
@@ -185,6 +233,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (mounted) setState(() {});
     }
     if (!mounted || selection == null) return;
+    previousOffset = widget.book.offset;
+    scrollEpoch++;
     active.seekOffset(selection.offset);
     setState(() {});
     widget.book.offset = active.range.start;
@@ -208,6 +258,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         canReturnToList: true,
         onChanged: () {
           if (!mounted) return;
+          syncDisplay();
           if (volumeTurns != settings.volumeTurns) {
             volumeTurns = settings.volumeTurns;
             widget.model.platform.setReading(volumeTurns);
@@ -278,6 +329,15 @@ class _ReaderScreenState extends State<ReaderScreen>
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapUp: (event) {
+                  if (settings.taps != '상하') {
+                    final x = event.localPosition.dx / constraints.maxWidth;
+                    if (x > settings.zone && x < 1 - settings.zone) {
+                      showSettings();
+                      return;
+                    }
+                    turn((x > .5) == (settings.taps == '오른손') ? 1 : -1);
+                    return;
+                  }
                   final midpoint = constraints.maxHeight / 2;
                   turn(event.localPosition.dy < midpoint ? -1 : 1);
                 },
@@ -300,6 +360,13 @@ class _ReaderScreenState extends State<ReaderScreen>
                       Expanded(
                         child: paginating
                             ? const Center(child: CircularProgressIndicator())
+                            : settings.scroll
+                            ? ScrollReader(
+                                key: ValueKey((session, scrollEpoch)),
+                                session: session!,
+                                ink: colors.ink,
+                                onPosition: scrolled,
+                              )
                             : Align(
                                 alignment: Alignment.topLeft,
                                 child: Semantics(
@@ -345,6 +412,18 @@ class _ReaderScreenState extends State<ReaderScreen>
                                         session: session!,
                                         compact: true,
                                       ),
+                              ),
+                              IconButton(
+                                tooltip: '책갈피 및 본문 검색',
+                                onPressed: paginating ? null : tools,
+                                icon: Icon(
+                                  widget.book.marks.containsKey(
+                                        widget.book.offset,
+                                      )
+                                      ? Icons.bookmark
+                                      : Icons.bookmark_outline,
+                                ),
+                                visualDensity: VisualDensity.compact,
                               ),
                               IconButton(
                                 tooltip: '페이지 이동',

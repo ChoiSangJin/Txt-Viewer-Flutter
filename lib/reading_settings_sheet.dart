@@ -44,6 +44,58 @@ Future<bool?> showReadingSettings(
                       ),
                     ],
                   ),
+                  ExpansionTile(
+                    title: const Text('터치 영역 · 스크롤 · 화면'),
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final mode in ['상하', '오른손', '왼손'])
+                            ChoiceChip(
+                              label: Text(mode),
+                              selected: settings.taps == mode,
+                              onSelected: (_) =>
+                                  change(() => settings.taps = mode),
+                            ),
+                        ],
+                      ),
+                      if (settings.taps != '상하') ...[
+                        Text(
+                          '양쪽 영역 각 ${(settings.zone * 100).round()}% · 중앙 설정',
+                        ),
+                        Slider(
+                          value: settings.zone,
+                          min: .2,
+                          max: .45,
+                          divisions: 5,
+                          onChanged: (v) => change(() => settings.zone = v),
+                        ),
+                      ],
+                      SwitchListTile(
+                        title: const Text('세로 스크롤'),
+                        value: settings.scroll,
+                        onChanged: (v) => change(() => settings.scroll = v),
+                      ),
+                      SwitchListTile(
+                        title: const Text('화면 꺼짐 방지'),
+                        value: settings.awake,
+                        onChanged: (v) => change(() => settings.awake = v),
+                      ),
+                      SwitchListTile(
+                        title: const Text('독서 화면 밝기 조절'),
+                        value: settings.brightness >= 0,
+                        onChanged: (v) =>
+                            change(() => settings.brightness = v ? 0.5 : -1),
+                      ),
+                      if (settings.brightness >= 0)
+                        Slider(
+                          value: settings.brightness.clamp(.05, 1),
+                          min: .05,
+                          onChanged: (v) =>
+                              change(() => settings.brightness = v),
+                        ),
+                    ],
+                  ),
                   SwitchListTile(
                     title: const Text('볼륨 버튼으로 페이지 이동'),
                     value: settings.volumeTurns,

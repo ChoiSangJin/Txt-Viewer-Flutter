@@ -13,11 +13,11 @@ class FolderStorage(private val context: Context) {
     private val resolver = context.contentResolver
     private fun writable(uri: Uri) = context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
         Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
-    fun list(tree: Uri, parent: Uri?, query: String, signal: CancellationSignal): Map<String, Any> {
+    fun list(tree: Uri, parent: Uri?, query: String, signal: CancellationSignal, factor: Int = 1): Map<String, Any> {
         require(DocumentsContract.isTreeUri(tree)) { "폴더를 다시 선택해 주세요." }
         val rootId = parent?.let { DocumentsContract.getDocumentId(it) }
             ?: DocumentsContract.getTreeDocumentId(tree)
-        val result = FolderIndex().scan(rootId, query, { id, remaining ->
+        val result = FolderIndex(20000 * factor, 2000 * factor).scan(rootId, query, { id, remaining ->
             val nodes = mutableListOf<FolderIndex.Node>()
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
             val projection = arrayOf(

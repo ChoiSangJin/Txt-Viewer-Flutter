@@ -124,3 +124,6 @@ app.*.symbols
 !android/gradlew.bat
 !android/gradle/wrapper/gradle-wrapper.jar
 *.keystore
+
+# Kotlin compiler session files
+/android/.kotlin/
