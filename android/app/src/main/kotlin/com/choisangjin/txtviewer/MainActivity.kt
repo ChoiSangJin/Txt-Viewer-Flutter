@@ -26,6 +26,16 @@ class MainActivity : FlutterActivity() {
     private val folderIo = Executors.newSingleThreadExecutor()
     private val pickRequest = 4201
     private val folderRequest = 4202
+    private val deleteRequest = 4205
+    private var pendingDeletion: OriginalDocument? = null
+
+    private data class OriginalDocument(val id: String, val uri: Uri?, val name: String)
+
+    private fun originalDocument(args: Map<*, *>) = OriginalDocument(
+        args["id"] as String,
+        (args["sourceUri"] as String?)?.let(Uri::parse),
+        args["name"] as String
+    )
     private var expectedFolder: String? = null
     private var folderScan: CancellationSignal? = null
 
@@ -104,6 +114,49 @@ class MainActivity : FlutterActivity() {
                     FolderStorage(this).delete(Uri.parse(args["treeUri"] as String),
                         Uri.parse(args["documentUri"] as String), args["expectedName"] as String)
                     null
+                }
+                "deleteRecentOriginal" -> background(result) {
+                    val original = originalDocument(call.arguments as Map<*, *>)
+                    val uri = original.uri
+                    val storage = FolderStorage(this)
+                    when {
+                        uri == null -> ""
+                        DocumentsContract.isTreeUri(uri) -> {
+                            val tree = DocumentsContract.buildTreeDocumentUri(
+                                requireNotNull(uri.authority), DocumentsContract.getTreeDocumentId(uri))
+                            val hasWrite = contentResolver.persistedUriPermissions.any {
+                                it.uri == tree && it.isWritePermission
+                            } && storage.writable(uri)
+                            if (hasWrite) {
+                                storage.delete(tree, uri, original.name)
+                                null
+                            } else tree.toString()
+                        }
+                        storage.writable(uri) -> {
+                            storage.deleteSelectedDocument(uri, original.name)
+                            null
+                        }
+                        else -> ""
+                    }
+                }
+                "selectOriginalToDelete" -> {
+                    if (pendingPick != null) {
+                        result.error("BUSY", "파일 선택기가 이미 열려 있습니다.", null)
+                    } else {
+                        pendingDeletion = originalDocument(call.arguments as Map<*, *>)
+                        pendingPick = result
+                        try {
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                                type = "*/*"
+                            }, deleteRequest)
+                        } catch (e: Exception) {
+                            pendingPick = null
+                            pendingDeletion = null
+                            result.error("PICKER", "문서 선택기를 열 수 없습니다.", null)
+                        }
+                    }
                 }
                 "listFolder" -> {
                     folderScan?.cancel()
@@ -226,17 +279,26 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Activity result API required by FlutterActivity compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode !in 4201..4204) return
+        if (requestCode !in pickRequest..deleteRequest) return
         val result = pendingPick ?: return
         pendingPick = null
         val expected = expectedFolder
         expectedFolder = null
         val export = backupExport
         backupExport = null
+        val deletion = pendingDeletion
+        pendingDeletion = null
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) { result.success(null); return }
         background(result) {
-            if (requestCode == 4204) {
+            if (requestCode == deleteRequest) {
+                val original = requireNotNull(deletion)
+                require(if (original.uri == null) documentId(uri) == original.id else uri == original.uri) {
+                    "최근 이력의 원본과 다른 파일입니다. 같은 파일을 다시 선택해 주세요."
+                }
+                FolderStorage(this).deleteSelectedDocument(uri, original.name)
+                true
+            } else if (requestCode == 4204) {
                 previewUri = uri
                 displayName(uri, "문서")
             } else if (requestCode == 4203) {
@@ -278,10 +340,13 @@ class MainActivity : FlutterActivity() {
         } ?: fallback
     }
 
+    private fun documentId(uri: Uri) =
+        UUID.nameUUIDFromBytes(uri.toString().toByteArray(Charsets.UTF_8)).toString()
+
     private fun importDocument(uri: Uri, encoding: String? = null): Map<String, Any> {
         val name = displayName(uri, "이름 없는 이야기.txt")
         require(name.endsWith(".txt", ignoreCase = true)) { "TXT 파일을 선택해 주세요." }
-        val id = UUID.nameUUIDFromBytes(uri.toString().toByteArray(Charsets.UTF_8)).toString()
+        val id = documentId(uri)
         val folder = File(filesDir, "books").apply { mkdirs() }
         val tmp = File.createTempFile("import", ".tmp", folder)
         val target = File(folder, "$id.txt")

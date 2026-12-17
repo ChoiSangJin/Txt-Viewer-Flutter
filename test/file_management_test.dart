@@ -71,6 +71,14 @@ class FilePlatform extends ReaderPlatform {
       ),
   ]);
   @override
+  Future<bool> deleteRecentOriginal(String id, String? uri, String name) async {
+    expect(id, 'novel');
+    expect(uri, fileUri);
+    await deleteDocument(folder.uri, uri!, name);
+    return true;
+  }
+
+  @override
   Future<void> deleteDocument(String tree, String uri, String name) async {
     deletionCalls.add((tree, uri, name));
     if (rejectDelete || !write) throw StateError('not allowed');
@@ -124,6 +132,47 @@ void main() {
     model.markOpened(old);
     expect(model.recentBooks.first, same(old));
     expect(old.hidden, isFalse);
+  });
+
+  testWidgets('checked original deletion hides history only after success', (
+    tester,
+  ) async {
+    final platform = FilePlatform()..rejectDelete = true;
+    final model = history(platform);
+    await tester.pumpWidget(ReaderApp(model: model));
+
+    Future<void> chooseOriginalDeletion() async {
+      await tester.tap(find.byTooltip('이력에서 지우기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('기기 원본 파일도 삭제'));
+      await tester.pumpAndSettle();
+    }
+
+    await chooseOriginalDeletion();
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(platform.deletionCalls, isEmpty);
+
+    await chooseOriginalDeletion();
+    await tester.tap(find.widgetWithText(TextButton, '원본 파일 삭제'));
+    await tester.pumpAndSettle();
+    expect(platform.deleted, isFalse);
+    expect(find.text('소설.txt'), findsOneWidget);
+    expect(find.text('원본 파일을 삭제하지 못했습니다.'), findsOneWidget);
+
+    platform.rejectDelete = false;
+    await chooseOriginalDeletion();
+    await tester.tap(find.widgetWithText(TextButton, '원본 파일 삭제'));
+    await tester.pumpAndSettle();
+    expect(
+      platform.deletionCalls,
+      List.filled(2, (folder.uri, fileUri, '소설.txt')),
+    );
+    expect(platform.deleted, isTrue);
+    expect(model.recentBooks, isEmpty);
+    expect(model.books.single.offset, 37);
+    expect(await platform.readBook('novel'), '앱에 보관한 원본 사본');
+    expect(find.text('실행 취소'), findsNothing);
   });
 
   testWidgets('history removal requires confirmation and only hides the row', (
