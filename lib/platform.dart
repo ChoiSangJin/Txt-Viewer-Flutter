@@ -85,6 +85,26 @@ class ReaderPlatform {
     'expectedName': expectedName,
   });
 
+  Future<bool> deleteRecentOriginal(
+    String id,
+    String? sourceUri,
+    String name,
+  ) async {
+    final args = {'id': id, 'sourceUri': sourceUri, 'name': name};
+    final permission = await channel.invokeMethod<String>(
+      'deleteRecentOriginal',
+      args,
+    );
+    if (permission == null) return true;
+    if (permission.isNotEmpty) {
+      if (!await authorizeFolder(permission)) return false;
+      await deleteDocument(permission, sourceUri!, name);
+      return true;
+    }
+    return await channel.invokeMethod<bool>('selectOriginalToDelete', args) ??
+        false;
+  }
+
   Future<void> cancelFolderScan() => channel.invokeMethod('cancelFolderScan');
   Future<void> releaseFolder(String uri) =>
       channel.invokeMethod('releaseFolder', uri);

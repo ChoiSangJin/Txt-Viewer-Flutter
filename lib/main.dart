@@ -367,28 +367,96 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> hideBook(Book book) async {
-    final confirmed = await confirmAction(
-      context,
-      title: '최근 이력에서 숨길까요?',
-      message:
-          '${book.name}\n\n원본 파일과 앱에 보관한 사본, 읽던 위치는 유지됩니다. 다시 열면 최근 이력에 표시됩니다.',
-      confirmLabel: '이력에서 숨기기',
+    var deleteOriginal = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('최근 이력에서 숨길까요?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(book.name),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: deleteOriginal,
+                  onChanged: (value) =>
+                      setDialogState(() => deleteOriginal = value ?? false),
+                  title: const Text('기기 원본 파일도 삭제'),
+                ),
+                Text(
+                  deleteOriginal
+                      ? '기기의 원본 TXT 파일을 삭제하며 되돌릴 수 없습니다. 권한이 필요하면 시스템 선택기에서 같은 파일이나 폴더를 선택해 주세요. 앱 사본과 읽던 위치는 유지됩니다.'
+                      : '원본 파일과 앱에 보관한 사본, 읽던 위치는 유지됩니다. 다시 열면 최근 이력에 표시됩니다.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context),
+              child: const Text('취소'),
+            ),
+            TextButton(
+              style: deleteOriginal
+                  ? TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    )
+                  : null,
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(deleteOriginal ? '원본 파일 삭제' : '이력에서 숨기기'),
+            ),
+          ],
+        ),
+      ),
     );
-    if (!mounted || !confirmed) return;
+    if (!mounted || confirmed != true) return;
+    if (deleteOriginal) {
+      setState(() {
+        busy = true;
+        error = null;
+      });
+      try {
+        final deleted = await widget.model.platform.deleteRecentOriginal(
+          book.id,
+          book.sourceUri,
+          book.name,
+        );
+        if (!mounted || !deleted) return;
+      } on PlatformException catch (failure) {
+        if (mounted) {
+          setState(() => error = failure.message ?? '원본 파일을 삭제하지 못했습니다.');
+        }
+        return;
+      } catch (_) {
+        if (mounted) setState(() => error = '원본 파일을 삭제하지 못했습니다.');
+        return;
+      } finally {
+        if (mounted) setState(() => busy = false);
+      }
+    }
     setState(() => widget.model.hideBook(book));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text('최근 이력에서 숨겼습니다.'),
-        action: SnackBarAction(
-          label: '실행 취소',
-          onPressed: () {
-            if (!mounted || !book.hidden) return;
-            setState(() {
-              book.hidden = false;
-              widget.model.changed();
-            });
-          },
+        content: Text(
+          deleteOriginal ? '원본 파일을 삭제하고 이력을 숨겼습니다.' : '최근 이력에서 숨겼습니다.',
         ),
+        action: deleteOriginal
+            ? null
+            : SnackBarAction(
+                label: '실행 취소',
+                onPressed: () {
+                  if (!mounted || !book.hidden) return;
+                  setState(() {
+                    book.hidden = false;
+                    widget.model.changed();
+                  });
+                },
+              ),
       ),
     );
   }

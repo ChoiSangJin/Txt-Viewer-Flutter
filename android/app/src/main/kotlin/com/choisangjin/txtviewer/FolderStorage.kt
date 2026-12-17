@@ -11,7 +11,7 @@ import android.provider.DocumentsContract
 /** Uses only the persisted SAF tree grant chosen by the user. */
 class FolderStorage(private val context: Context) {
     private val resolver = context.contentResolver
-    private fun writable(uri: Uri) = context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+    fun writable(uri: Uri) = context.checkUriPermission(uri, Process.myPid(), Process.myUid(),
         Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
     fun list(tree: Uri, parent: Uri?, query: String, signal: CancellationSignal, factor: Int = 1): Map<String, Any> {
         require(DocumentsContract.isTreeUri(tree)) { "폴더를 다시 선택해 주세요." }
@@ -62,15 +62,26 @@ class FolderStorage(private val context: Context) {
             rootId == DocumentsContract.getTreeDocumentId(document)
         require(sameTree && id != rootId) { "선택한 폴더 안의 파일만 삭제할 수 있습니다." }
         val persistedWrite = resolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
+        deleteTxt(document, expectedName, persistedWrite && writable(document))
+    }
+
+    fun deleteSelectedDocument(document: Uri, expectedName: String) {
+        require(document.scheme == "content" && DocumentsContract.isDocumentUri(context, document)) {
+            "시스템 선택기에서 원본 TXT 문서를 선택해 주세요."
+        }
+        deleteTxt(document, expectedName, writable(document))
+    }
+
+    private fun deleteTxt(document: Uri, expectedName: String, canWrite: Boolean) {
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_FLAGS)
         resolver.query(document, columns, null, null, null)?.use {
             check(it.moveToFirst()) { "파일을 찾을 수 없습니다. 새로고침해 주세요." }
-            DeletePolicy.requireAllowed(sameTree, id == rootId,
+            DeletePolicy.requireAllowed(true, false,
                 it.isNull(1) || it.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR,
                 it.getString(0) ?: "", expectedName,
                 (!it.isNull(2) && (it.getInt(2) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0),
-                persistedWrite && writable(document))
+                canWrite)
         } ?: error("파일 상태를 읽을 수 없습니다.")
         // The provider enforces tree membership as well as its delete capability.
         check(DocumentsContract.deleteDocument(resolver, document)) { "파일 삭제를 완료하지 못했습니다." }
