@@ -17,6 +17,8 @@ class FolderScreen extends StatefulWidget {
 class _FolderScreenState extends State<FolderScreen> {
   final search = TextEditingController();
   final List<FolderEntry> trail = [];
+  final selected = <String>{};
+  bool selecting = false, deleting = false;
   late ScrollController scroll;
   FolderListing listing = const FolderListing([]);
   Timer? debounce;
@@ -191,40 +193,81 @@ class _FolderScreenState extends State<FolderScreen> {
     }
   }
 
-  Future<void> deleteFile(FolderEntry entry) async {
-    if (opening || entry.isDirectory || !entry.canDelete) return;
+  void stopSelecting() {
+    setState(() {
+      selecting = false;
+      selected.clear();
+    });
+  }
+
+  void toggleSelection(FolderEntry entry) {
+    setState(() {
+      if (!selected.remove(entry.uri)) selected.add(entry.uri);
+    });
+  }
+
+  Future<void> deleteFiles(List<FolderEntry> files) async {
+    if (opening || loading || files.isEmpty) return;
+    final multiple = files.length > 1;
+    final folderPath = [widget.folder.name, ...trail.map((e) => e.name)];
+    final paths = files.map((entry) => [...folderPath, entry.path].join('/'));
     final confirmed = await confirmAction(
       context,
-      title: '원본 파일을 삭제할까요?',
+      title: multiple ? '원본 파일 ${files.length}개를 삭제할까요?' : '원본 파일을 삭제할까요?',
       message:
-          '${[widget.folder.name, ...trail.map((e) => e.name), entry.path].join('/')}\n\n기기의 원본 파일이 삭제되며 앱에서 되돌릴 수 없습니다. 최근 이력의 앱 사본과 읽던 위치는 유지됩니다.',
+          "${paths.join('\n')}\n\n기기의 원본 파일이 삭제되며 앱에서 되돌릴 수 없습니다. 최근 이력의 앱 사본과 읽던 위치는 유지됩니다.",
       confirmLabel: '원본 파일 삭제',
       destructive: true,
     );
     if (!mounted || !confirmed) return;
-    setState(() => opening = true);
-    var succeeded = false;
-    try {
-      await widget.model.platform.deleteDocument(
-        widget.folder.uri,
-        entry.uri,
-        entry.name,
-      );
-      succeeded = true;
-    } catch (_) {
-      // Refresh even after a provider error: its response may have been lost.
+    setState(() => opening = deleting = true);
+    final deleted = <String>{};
+    for (final entry in files) {
+      try {
+        await widget.model.platform.deleteDocument(
+          widget.folder.uri,
+          entry.uri,
+          entry.name,
+        );
+        deleted.add(entry.uri);
+      } catch (_) {
+        // Continue with the remaining files if a provider rejects one.
+      }
     }
     if (!mounted) return;
+    final unconfirmed = files.length - deleted.length;
+    final truncated = listing.truncated;
     widget.model.invalidateFolderListings(widget.folder.uri);
-    await refresh();
+    setState(() {
+      listing = FolderListing(
+        listing.entries.where((entry) => !deleted.contains(entry.uri)).toList(),
+        truncated: listing.truncated,
+      );
+      selecting = false;
+      selected.clear();
+    });
+    // Reconcile ambiguous provider responses or refill a capped result set.
+    if (unconfirmed > 0 || truncated) {
+      await refresh();
+    } else if (search.text.trim().isEmpty) {
+      widget.model.cacheFolderListing(
+        widget.folder.uri,
+        trail.isEmpty ? null : trail.last.uri,
+        listing,
+      );
+    }
     if (!mounted) return;
-    setState(() => opening = false);
+    setState(() => opening = deleting = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          succeeded
-              ? '원본 파일을 삭제했습니다.'
-              : '삭제 완료를 확인하지 못했습니다. 파일 상태와 삭제 권한을 확인해 주세요.',
+          unconfirmed == 0
+              ? (multiple
+                    ? '원본 파일 ${deleted.length}개를 삭제했습니다. 앱에 저장된 사본은 유지됩니다.'
+                    : '원본 파일을 삭제했습니다. 앱에 저장된 사본은 유지됩니다.')
+              : (multiple
+                    ? '삭제 확인 ${deleted.length}개 · 삭제 확인 안 됨 $unconfirmed개'
+                    : '삭제 완료를 확인하지 못했습니다. 파일 상태와 삭제 권한을 확인해 주세요.'),
         ),
       ),
     );
@@ -240,50 +283,92 @@ class _FolderScreenState extends State<FolderScreen> {
         return compared == 0 ? a.path.compareTo(b.path) : compared;
       });
     return PopScope(
-      canPop: trail.isEmpty,
+      canPop: trail.isEmpty && !selecting && !deleting,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && trail.isNotEmpty && !opening) up();
+        if (didPop || opening) return;
+        if (selecting) {
+          stopSelecting();
+        } else if (trail.isNotEmpty) {
+          up();
+        }
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(trail.isEmpty ? widget.folder.name : trail.last.name),
-          leading: BackButton(
-            onPressed: opening
-                ? null
-                : () {
-                    if (trail.isNotEmpty) {
+          title: Text(
+            selecting
+                ? '${selected.length}개 선택'
+                : trail.isEmpty
+                ? widget.folder.name
+                : trail.last.name,
+          ),
+          leading: opening
+              ? const IconButton(onPressed: null, icon: BackButtonIcon())
+              : BackButton(
+                  onPressed: () {
+                    if (selecting) {
+                      stopSelecting();
+                    } else if (trail.isNotEmpty) {
                       up();
                     } else {
                       Navigator.pop(context);
                     }
                   },
-          ),
-          actions: [
-            IconButton(
-              tooltip: '목록에서 읽기 설정',
-              icon: const Icon(Icons.tune),
-              onPressed: opening
-                  ? null
-                  : () => showReadingSettings(context, widget.model),
-            ),
-            IconButton(
-              tooltip: '폴더 새로고침',
-              onPressed: opening ? null : refresh,
-              icon: const Icon(Icons.refresh),
-            ),
-            PopupMenuButton<bool>(
-              tooltip: '정렬',
-              initialValue: newestFirst,
-              onSelected: (value) {
-                setState(() => newestFirst = value);
-                widget.model.setFolderSort(widget.folder.uri, value);
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: false, child: Text('이름순')),
-                PopupMenuItem(value: true, child: Text('최근 수정순')),
-              ],
-            ),
-          ],
+                ),
+          actions: selecting
+              ? [
+                  IconButton(
+                    tooltip: '선택한 원본 파일 삭제',
+                    onPressed: opening || selected.isEmpty
+                        ? null
+                        : () => deleteFiles(
+                            entries
+                                .where((entry) => selected.contains(entry.uri))
+                                .toList(),
+                          ),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ]
+              : [
+                  if (!loading &&
+                      error == null &&
+                      entries.any(
+                        (entry) => entry.canDelete && !entry.isDirectory,
+                      ))
+                    IconButton(
+                      tooltip: '여러 파일 선택',
+                      onPressed: opening
+                          ? null
+                          : () {
+                              FocusScope.of(context).unfocus();
+                              setState(() => selecting = true);
+                            },
+                      icon: const Icon(Icons.checklist),
+                    ),
+                  IconButton(
+                    tooltip: '목록에서 읽기 설정',
+                    icon: const Icon(Icons.tune),
+                    onPressed: opening
+                        ? null
+                        : () => showReadingSettings(context, widget.model),
+                  ),
+                  IconButton(
+                    tooltip: '폴더 새로고침',
+                    onPressed: opening ? null : refresh,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  PopupMenuButton<bool>(
+                    tooltip: '정렬',
+                    initialValue: newestFirst,
+                    onSelected: (value) {
+                      setState(() => newestFirst = value);
+                      widget.model.setFolderSort(widget.folder.uri, value);
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: false, child: Text('이름순')),
+                      PopupMenuItem(value: true, child: Text('최근 수정순')),
+                    ],
+                  ),
+                ],
         ),
         body: SafeArea(
           child: Column(
@@ -306,12 +391,12 @@ class _FolderScreenState extends State<FolderScreen> {
                     TextField(
                       controller: search,
                       onChanged: searchChanged,
-                      enabled: !opening,
+                      enabled: !opening && !selecting,
                       decoration: InputDecoration(
                         labelText: '이 폴더와 하위 폴더에서 TXT 검색',
                         prefixIcon: const Icon(Icons.search),
                         border: const OutlineInputBorder(),
-                        suffixIcon: search.text.isEmpty
+                        suffixIcon: selecting || opening || search.text.isEmpty
                             ? null
                             : IconButton(
                                 tooltip: '폴더 검색 지우기',
@@ -352,7 +437,9 @@ class _FolderScreenState extends State<FolderScreen> {
                     children: [
                       const Expanded(child: Text('읽기 전용 파일이 있습니다.')),
                       TextButton(
-                        onPressed: opening ? null : authorizeDeletion,
+                        onPressed: opening || selecting
+                            ? null
+                            : authorizeDeletion,
                         child: const Text('삭제 권한 허용'),
                       ),
                     ],
@@ -369,7 +456,9 @@ class _FolderScreenState extends State<FolderScreen> {
               if (hasListing && error == null && listing.truncated)
                 factor < 5
                     ? TextButton(
-                        onPressed: loading ? null : () => refresh(expand: true),
+                        onPressed: loading || opening || selecting
+                            ? null
+                            : () => refresh(expand: true),
                         child: const Text('일부 결과 표시 중 · 더 불러오기'),
                       )
                     : const Padding(
@@ -406,7 +495,24 @@ class _FolderScreenState extends State<FolderScreen> {
                           itemCount: entries.length,
                           itemBuilder: (context, index) {
                             final entry = entries[index];
+                            if (selecting) {
+                              return CheckboxListTile(
+                                key: ValueKey(entry.uri),
+                                value: selected.contains(entry.uri),
+                                onChanged:
+                                    opening ||
+                                        entry.isDirectory ||
+                                        !entry.canDelete
+                                    ? null
+                                    : (_) => toggleSelection(entry),
+                                title: Text(entry.name),
+                                subtitle: search.text.trim().isEmpty
+                                    ? null
+                                    : Text(entry.path),
+                              );
+                            }
                             return ListTile(
+                              key: ValueKey(entry.uri),
                               leading: Icon(
                                 entry.isDirectory
                                     ? Icons.folder_outlined
@@ -427,7 +533,7 @@ class _FolderScreenState extends State<FolderScreen> {
                                       onPressed:
                                           loading || opening || !entry.canDelete
                                           ? null
-                                          : () => deleteFile(entry),
+                                          : () => deleteFiles([entry]),
                                       color: Theme.of(
                                         context,
                                       ).colorScheme.error,

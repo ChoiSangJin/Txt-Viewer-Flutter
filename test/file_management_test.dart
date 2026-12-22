@@ -8,11 +8,14 @@ import 'package:txt_viewer/platform.dart';
 
 const folder = FavoriteFolder(uri: 'content://test/tree/root', name: '소설 폴더');
 const fileUri = 'content://test/tree/root/document/novel';
+const secondUri = 'content://test/tree/root/document/second';
 
 class FilePlatform extends ReaderPlatform {
   String? saved;
   bool write = true, deleted = false, rejectDelete = false;
-  int authorizationCalls = 0;
+  bool includeSecond = false, secondDeleted = false, rejectSecond = false;
+  bool copyRemoved = false;
+  int authorizationCalls = 0, listingCalls = 0;
   final deletionCalls = <(String, String, String)>[];
   final releases = <String>[];
   @override
@@ -33,6 +36,13 @@ class FilePlatform extends ReaderPlatform {
 
   @override
   Future<String> readBook(String id) async => '앱에 보관한 원본 사본';
+
+  @override
+  Future<void> removeCopy(String id) async {
+    expect(id, 'novel');
+    copyRemoved = true;
+  }
+
   @override
   Future<Map<String, dynamic>> importDocument(String uri) async => {
     'id': 'novel',
@@ -53,23 +63,36 @@ class FilePlatform extends ReaderPlatform {
     String uri, {
     String? parentUri,
     String query = '',
-  }) async => FolderListing([
-    const FolderEntry(
-      uri: 'content://test/tree/root/document/sub',
-      name: '하위 폴더',
-      path: '하위 폴더',
-      isDirectory: true,
-    ),
-    if (!deleted)
-      FolderEntry(
-        uri: fileUri,
-        name: '소설.txt',
-        path: '소설.txt',
-        isDirectory: false,
-        supportsDelete: true,
-        canDelete: write,
+  }) async {
+    listingCalls++;
+    return FolderListing([
+      const FolderEntry(
+        uri: 'content://test/tree/root/document/sub',
+        name: '하위 폴더',
+        path: '하위 폴더',
+        isDirectory: true,
       ),
-  ]);
+      if (!deleted)
+        FolderEntry(
+          uri: fileUri,
+          name: '소설.txt',
+          path: '소설.txt',
+          isDirectory: false,
+          supportsDelete: true,
+          canDelete: write,
+        ),
+      if (includeSecond && !secondDeleted)
+        FolderEntry(
+          uri: secondUri,
+          name: '두 번째.txt',
+          path: '하위 폴더/두 번째.txt',
+          isDirectory: false,
+          supportsDelete: true,
+          canDelete: write,
+        ),
+    ]);
+  }
+
   @override
   Future<bool> deleteRecentOriginal(String id, String? uri, String name) async {
     expect(id, 'novel');
@@ -81,8 +104,14 @@ class FilePlatform extends ReaderPlatform {
   @override
   Future<void> deleteDocument(String tree, String uri, String name) async {
     deletionCalls.add((tree, uri, name));
-    if (rejectDelete || !write) throw StateError('not allowed');
-    deleted = true;
+    if (rejectDelete || !write || (uri == secondUri && rejectSecond)) {
+      throw StateError('not allowed');
+    }
+    if (uri == secondUri) {
+      secondDeleted = true;
+    } else {
+      deleted = true;
+    }
   }
 }
 
@@ -100,6 +129,35 @@ Future<void> showFolder(WidgetTester tester, LibraryModel model) async {
 }
 
 void main() {
+  testWidgets('copy deletion confirms and leaves the original alone', (
+    tester,
+  ) async {
+    final platform = FilePlatform();
+    final model = history(platform);
+    await tester.pumpWidget(ReaderApp(model: model));
+    await tester.tap(find.byTooltip('도서 관리'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('앱 사본 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(platform.copyRemoved, isFalse);
+
+    await tester.tap(find.byTooltip('도서 관리'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('앱 사본 삭제'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '사본 삭제'));
+    await tester.pumpAndSettle();
+    expect(platform.copyRemoved, isTrue);
+    expect(platform.deletionCalls, isEmpty);
+    expect(model.books, isEmpty);
+    final restored = LibraryModel(platform);
+    await restored.load();
+    expect(restored.books, isEmpty);
+    expect(find.text('앱 사본과 독서 기록을 삭제했습니다.'), findsOneWidget);
+  });
+
   test(
     'hidden history persists without deleting its copy or reading position',
     () async {
@@ -225,6 +283,60 @@ void main() {
       expect(await platform.readBook('novel'), '앱에 보관한 원본 사본');
     },
   );
+
+  for (final partialFailure in [false, true]) {
+    testWidgets('bulk deletion refreshes only on failure ($partialFailure)', (
+      tester,
+    ) async {
+      final platform = FilePlatform()
+        ..includeSecond = true
+        ..rejectSecond = partialFailure;
+      await showFolder(tester, history(platform));
+      await tester.tap(find.byTooltip('여러 파일 선택'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, '하위 폴더'),
+            )
+            .onChanged,
+        isNull,
+      );
+      await tester.tap(find.text('소설.txt'));
+      await tester.tap(find.text('두 번째.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('선택한 원본 파일 삭제'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('하위 폴더/두 번째.txt'), findsOneWidget);
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      expect(platform.deletionCalls, isEmpty);
+      expect(find.text('2개 선택'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('선택한 원본 파일 삭제'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '원본 파일 삭제'));
+      await tester.pumpAndSettle();
+      expect(platform.deletionCalls, [
+        (folder.uri, fileUri, '소설.txt'),
+        (folder.uri, secondUri, '두 번째.txt'),
+      ]);
+      expect(platform.listingCalls, partialFailure ? 2 : 1);
+      expect(find.text('소설.txt'), findsNothing);
+      expect(
+        find.text('두 번째.txt'),
+        partialFailure ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(
+          partialFailure
+              ? '삭제 확인 1개 · 삭제 확인 안 됨 1개'
+              : '원본 파일 2개를 삭제했습니다. 앱에 저장된 사본은 유지됩니다.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
 
   testWidgets(
     'provider deletion failure preserves the row and reports failure',

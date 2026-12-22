@@ -222,10 +222,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ) ||
             !mounted)
           return;
-        setState(() => busy = true);
+        setState(() {
+          busy = true;
+          error = null;
+        });
         try {
           await widget.model.platform.removeCopy(book.id);
           widget.model.books.remove(book);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('앱 사본과 독서 기록을 삭제했습니다.')),
+            );
+          }
         } catch (_) {
           if (mounted) setState(() => error = '앱 사본 삭제에 실패했습니다.');
           return;
@@ -443,7 +451,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          deleteOriginal ? '원본 파일을 삭제하고 이력을 숨겼습니다.' : '최근 이력에서 숨겼습니다.',
+          deleteOriginal
+              ? '원본 파일을 삭제하고 이력을 숨겼습니다. 앱에 저장된 사본은 유지됩니다.'
+              : '최근 이력에서 숨겼습니다.',
         ),
         action: deleteOriginal
             ? null
